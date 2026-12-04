@@ -76,7 +76,7 @@ Weapons are grouped by how strong and how easy to get they are, and inside each 
 | Category | What belongs there | Families (in bar order) |
 |---|---|---|
 | **Basic** | Everyday weapons: always available or plentiful, simple to use | Bazooka, Grenade · Shotgun, MP5 · Baseball Bat, Boomerang · Dynamite, Mine |
-| **Rare** | Stronger or trickier weapons with a few uses each | Cluster Bomb, Drilling Rocket, Lava Boulder · Flashbang, Smoke, Gas (tactical grenades) · Desert Eagle, Sniper Rifle, Flamethrower · Claymore, Mine Mouse (traps) |
+| **Rare** | Stronger or trickier weapons with a few uses each | Cluster Bomb, Drilling Rocket, Lava Boulder · Flashbang, Smoke, Gas (tactical grenades) · Desert Eagle, Sniper Rifle, Musket, Flamethrower · Claymore, Mine Mouse (traps) |
 | **Epic** | Big area damage, strikes from the sky and remote-controlled gadgets | Plasma Frag Grenade, Pirate Cannon, Magnet Grenade · Gatling Gun · Air Strike, Napalm Strike, Lava Anvil, Kamikaze Plane · Drone, Vacuum Robot, Robo Dozer, Frog Clone Bomb · Toxic Leaking Barrel, Tornado |
 | **Legendary** | Game changers, only from steel and alien crates | Armageddon Strike, Nuka Bomb, Tsar Bomb · Plasma Gatling, Alien Bomber Drone, Star Cannon, Alien Blaster |
 | **Tools & items** | Moving, digging, protection and support | Ninja Rope, Jetpack, Slingshot, Parachute, Teleport · Drill, Pickaxe · Concrete Block, Anti-Nuke Bunker, Hazmat Suit · Supply Call, Rest & Heal |
@@ -109,6 +109,7 @@ When a storm forms (between turns) the camera shows it first. Storm clouds stay 
 
 | Weapon | Category | What it does |
 |---|---|---|
+| ⚫ Musket | Rare | An old flintlock you charge like the cannon. It fires 9 small black lead pellets in a shotgun-like spread, each flying on its own arc (7 damage per pellet that hits). Pellets that land keep rolling along the ground for up to 4 s – downhill they pick up speed – and sting anyone they roll into (3 damage). Pellets burst crates and set off mines |
 | 🏴‍☠️ Pirate Cannon | Epic | A cannon on a wooden carriage fires a heavy iron ball (charge it like the bazooka). Huge blast where it lands (70 damage, radius 55), then the ball keeps rolling: a flat shot keeps most of its speed, a steep one hardly any, and slopes speed it up or slow it down. It runs over everyone in its way (up to 35 damage and a big shove, more the faster it rolls), smashes crates and sets off mines, bounces off walls and falls off edges, then crumbles when it stops |
 | 🧹 Vacuum Robot | Epic | A flying robot vacuum you steer with ←/→ for 10 s, with a loose hose hanging down. FIRE switches between **suck** (green nozzle): everything within 170 px of the nozzle is pulled in, harder the closer it is; mines and barrels get swallowed and characters get stuck to the nozzle and carried along, and **blow** (red nozzle): everything within 190 px of the nozzle is blown away and whatever it swallowed shoots back out. Any crate the robot or its nozzle touches is opened for you, just as if you'd walked into it. When time is up it lets everything go and pops (small blast) |
 | ☄️ Armageddon Strike | Legendary | Click a target: a bomber flies over and drops 100 cluster grenades (each bursting into 3 bomblets) and 3 Nuka Bombs within 200 px of it. The camera watches the target area |

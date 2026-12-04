@@ -766,6 +766,19 @@ class Game {
         owner: c, ownerId: c.id, ownerTeam: c.team, age: 0, spin: 0, bounce: false, wind: false, cluster: 0, fuse: null,
       });
       Sound.play('drone');
+    } else if (w.kind === 'musket') {
+      const { dx, dy } = c.aimVector();
+      const base = Math.atan2(dy, dx), sp0 = Math.max(0.12, power) * MAX_POWER_SPEED;
+      for (let k = 0; k < w.pellets; k++) { // a shotgun-like spread of lead balls, each on its own arc
+        const a = base + rand(-w.spread, w.spread) * Math.PI / 180, sp = sp0 * rand(0.88, 1.08);
+        this.projectiles.push({
+          weapon: 'pellet', pellet: true, phase: 'fly', x: c.x + dx * 24, y: c.y - 3 + dy * 24, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, v: 0, still: 0, roll: 0,
+          r: w.radius || 3, damage: w.damage * mult, rollDamage: w.bombletDamage * mult, hits: new Set(),
+          owner: c, ownerId: c.id, ownerTeam: c.team, age: 0, spin: 0, bounce: false, wind: false, cluster: 0, fuse: null,
+        });
+      }
+      for (let i = 0; i < 22; i++) this.particles.push({ x: c.x + dx * 28, y: c.y - 3 + dy * 28, vx: dx * rand(0.5, 2.5) + rand(-0.7, 0.7), vy: dy * rand(0.5, 2.5) + rand(-0.8, 0.2), life: randInt(30, 60), max: 60, color: 'rgba(225,225,225,0.75)', size: rand(3, 7), grav: -0.02 });
+      Sound.play('pistol'); Sound.play('explosion', 0.3);
     } else if (w.kind === 'cannon') {
       const { dx, dy } = c.aimVector();
       const sp = Math.max(0.12, power) * MAX_POWER_SPEED;
@@ -1525,6 +1538,11 @@ class Game {
         if (r) { this.projectiles.splice(i, 1); this.endVacuum(p, r); }
         continue;
       }
+      if (p.pellet) {
+        const r = this.stepPellet(p);
+        if (r) this.projectiles.splice(i, 1);
+        continue;
+      }
       if (p.cannonball) {
         const r = this.stepCannonball(p);
         if (r) { this.projectiles.splice(i, 1); if (r === 'water') this.splash(p.x); }
@@ -2256,9 +2274,84 @@ class Game {
     return null;
   }
 
+  // Musket pellet: flies on its own arc, hurts whoever it hits, then rolls along the ground for a while
+  stepPellet(p) {
+    p.age++;
+    const t = this.terrain, r = p.r;
+    if (p.phase === 'fly' || p.phase === 'fall') {
+      p.vy = Math.min(p.vy + GRAVITY, 12);
+      const steps = Math.max(1, Math.ceil(Math.hypot(p.vx, p.vy) / 2));
+      for (let i = 0; i < steps; i++) {
+        const px = p.x, py = p.y;
+        p.x += p.vx / steps; p.y += p.vy / steps;
+        if (t.bunkers.length && t.isBunker(p.x, p.y)) return 'gone';
+        const victim = p.phase === 'fly' && this.chars.find(c => c.alive && !p.hits.has(c) && (c !== p.owner || p.age > 12) && dist(c.x, c.y, p.x, p.y) < CHAR_R + r);
+        if (victim) {
+          p.hits.add(victim);
+          this.damageChar(victim, Math.max(1, Math.round(p.damage)), p.vx * 0.25, -1.2, p.ownerTeam);
+          this.particles.push({ x: p.x, y: p.y, vx: rand(-1, 1), vy: rand(-1.5, 0), life: 12, max: 12, color: '#fff', size: 2, grav: 0.1 });
+          p.vx *= -0.2; p.vy = -1; p.phase = 'fall';            // drops off the target
+          return null;
+        }
+        for (const k of this.crates) if (!k.dead && dist(k.x, k.y, p.x, p.y) < 11) { this.destroyCrate(k); return 'gone'; }
+        for (const m of this.mines) if (!m.dead && dist(m.x, m.y, p.x, p.y) < 7) { this.triggerMine(m); return 'gone'; }
+        if (t.isSolid(p.x, p.y + r) || t.isSolid(p.x + Math.sign(p.vx) * r, p.y)) {
+          if (p.phase === 'fly') { // small puff of dirt, then it starts rolling; a flat shot keeps more speed
+            this.particles.push({ x: p.x, y: p.y, vx: rand(-0.8, 0.8), vy: rand(-1.5, -0.3), life: 14, max: 14, color: this.theme.burn, size: 2, grav: 0.12 });
+            if (Math.random() < 0.3) Sound.play('dig');
+            const sp = Math.hypot(p.vx, p.vy) || 1;
+            p.v = clamp(p.vx * (0.25 + 0.5 * Math.abs(p.vx) / sp), -6, 6);
+          } else p.v = clamp(p.vx, -6, 6);
+          p.x = px; p.y = py; p.phase = 'roll'; p.vy = 0;
+          break;
+        }
+      }
+    } else {
+      p.roll++;
+      const hL = this.rollSurface(p.x - 3, p.y + r), hR = this.rollSurface(p.x + 3, p.y + r);
+      if (hL != null && hR != null && isFinite(hL) && isFinite(hR)) p.v += (hR - hL) / 6 * 0.25;
+      p.v *= 0.975;
+      const n = Math.max(1, Math.ceil(Math.abs(p.v) / 1.5));
+      for (let i = 0; i < n; i++) {
+        const nx = p.x + p.v / n, s = this.rollSurface(nx, p.y + r);
+        if (s === null) { p.v = -p.v * 0.3; break; }
+        if (s === Infinity) { p.x = nx; p.phase = 'fall'; p.vx = p.v; p.vy = 0; break; }
+        p.x = nx; p.y = s - r;
+      }
+      if (p.phase === 'roll' && !t.isSolid(p.x, p.y + r + 2) && !t.isSolid(p.x, p.y + r + 5)) { p.phase = 'fall'; p.vx = p.v; p.vy = 0; }
+      // a rolling pellet still stings whoever it runs into
+      if (Math.abs(p.v) > 0.5) for (const c of this.chars) {
+        if (!c.alive || p.hits.has(c) || dist(c.x, c.y, p.x, p.y) > CHAR_R + r) continue;
+        p.hits.add(c);
+        this.damageChar(c, Math.max(1, Math.round(p.rollDamage)), Math.sign(p.v) * 1.2, -1, p.ownerTeam);
+        p.v *= 0.5;
+      }
+      if (Math.abs(p.v) < 0.08) p.still++; else p.still = 0;
+    }
+    p.spin += (p.phase === 'roll' ? p.v : p.vx) / r;
+    if (p.y > WATER_Y) return 'gone';
+    if (p.x < -50 || p.x > WORLD_W + 50) return 'gone';
+    if (p.still > 30 || p.roll > 240 || p.age > 900) return 'gone';   // rolls for up to 4 s
+    return null;
+  }
+
   drawCannon(ctx) {
     const c = this.active;
-    if (!c || !c.alive || this.state !== 'turn' || this.hasFired || c.weapon !== 'cannon' || c.airborne) return;
+    if (!c || !c.alive || this.state !== 'turn' || this.hasFired || c.airborne) return;
+    if (c.weapon === 'musket') { // a long flintlock: dark wooden stock, iron barrel
+      const { dx, dy } = c.aimVector();
+      ctx.save();
+      ctx.translate(c.x, c.y + 1);
+      ctx.rotate(Math.atan2(dy, dx));
+      ctx.fillStyle = '#6b4226';
+      ctx.beginPath(); ctx.moveTo(-12, -2); ctx.lineTo(4, -2.5); ctx.lineTo(4, 2.5); ctx.lineTo(-14, 5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#2b2f33';
+      ctx.fillRect(2, -2, 26, 3.4);
+      ctx.fillStyle = '#c9a227'; ctx.fillRect(1, -2.5, 3, 4.5); ctx.fillRect(14, -2.2, 2, 3.8);
+      ctx.restore();
+      return;
+    }
+    if (c.weapon !== 'cannon') return;
     const { dx, dy } = c.aimVector();
     ctx.save();
     ctx.translate(c.x + c.facing * 4, c.y + 2);
@@ -4084,6 +4177,7 @@ class Game {
       else if (w.kind === 'sling') hint = `Drag your character back like a catapult (or aim and hold ${press}) and let go · you fly the opposite way, no fall damage`;
       else if (w.kind === 'dozer') hint = `${press} sends the robo dozer the way you face · steer it with ${lr} · ${press} again blows it up`;
       else if (w.kind === 'vacuum') hint = `${press} launches the vacuum robot · steer it with ${lr} for ${Math.round(w.life / TICK_RATE)} s · ${press} switches between sucking and blowing`;
+      else if (w.kind === 'musket') hint = `Hold ${press} to charge the musket · ${w.pellets} black pellets fly in a spread on an arc, then keep rolling along the ground`;
       else if (w.kind === 'cannon') hint = `Hold ${press} to charge the cannon · huge blast where the ball lands, then it rolls on (a flat shot and a downhill slope make it roll fast)`;
       else if (w.id === 'armageddon') hint = `${this.isTouch ? 'Tap' : 'Click'} the target · a bomber drops 100 cluster grenades and 3 Nuka Bombs within ${w.area} px of it`;
       else if (w.kind === 'boulder') hint = `Hold ${press} to charge the throw · it explodes and spreads fire on each of its ${w.bounces} bounces`;
@@ -4781,6 +4875,12 @@ class Game {
         ctx.restore();
         this.drawBomber(ctx, p);
         return;
+      case 'pellet':
+        ctx.fillStyle = '#1b1d20';
+        ctx.beginPath(); ctx.arc(0, 0, p.r, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        ctx.fillRect(-p.r * 0.5, -p.r * 0.6, p.r * 0.6, p.r * 0.5);
+        break;
       case 'cannonball':
         ctx.rotate(p.spin);
         ctx.fillStyle = '#2b2f33';
