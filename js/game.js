@@ -487,9 +487,21 @@ class Game {
 
   walk(c, dir) {
     c.facing = dir;
+    if (c.onLadder) { // step sideways off the ladder
+      const nx = c.x + dir * WALK_SPEED * 1.5;
+      for (let up = 0; up <= 6; up++) { // can step up onto a ledge (e.g. the roof beside the hatch)
+        if (this.terrain.collides(nx, c.y - up)) continue;
+        c.x = nx; c.y -= up;
+        if (!this.ladderAt(c)) { c.onLadder = false; c.airborne = !this.terrain.collides(c.x, c.y + 1); }
+        break;
+      }
+      return;
+    }
     if (c.airborne || !this.terrain.collides(c.x, c.y + 1)) return;
     const nx = c.x + dir * WALK_SPEED;
     if (nx < 2 || nx > WORLD_W - 2) return;
+    // on a watchtower roof the battlements stop you walking off (jump if you really want to)
+    for (const r of this.terrain.roofs) if (c.x >= r.x0 && c.x <= r.x1 && Math.abs(c.y - (r.y - CHAR_R - 1)) < 12 && (nx < r.x0 + CHAR_R || nx > r.x1 - CHAR_R)) return;
     for (let dy = 0; dy >= -MAX_CLIMB; dy--) {
       if (!this.terrain.collides(nx, c.y + dy)) {
         c.x = nx;
@@ -504,7 +516,8 @@ class Game {
   }
 
   jump(c, back) {
-    if (c.airborne || !this.terrain.collides(c.x, c.y + 1)) return;
+    if (c.onLadder) { c.onLadder = false; c.x += c.facing * 3; }
+    else if (c.airborne || !this.terrain.collides(c.x, c.y + 1)) return;
     if (back) { c.vy = -6.2; c.vx = -c.facing * 0.9; } else { c.vy = -4.2; c.vx = c.facing * 2.4; }
     c.airborne = true;
     Sound.play('jump');
@@ -1009,6 +1022,24 @@ class Game {
       this.hooks.onWeaponsChanged && this.hooks.onWeaponsChanged();
       return;
     }
+    if (w.id === 'tower') { // building: doesn't use up the attack
+      const gy = this.groundBelow(x, y);
+      if (!this.canPlaceTower(x, gy)) {
+        this.texts.push({ x, y: y - 20, text: "Can't build there", color: '#fff', life: 60 });
+        return;
+      }
+      const g = this.terrain.placeTower(x, gy);
+      for (const m of this.mines) if (m.x >= g.x0 - 4 && m.x <= g.x1 + 4 && m.y >= g.y0 - 20 && m.y <= g.y1 + 4) m.dead = true;
+      for (const k of this.crates) if (k.x >= g.x0 - 8 && k.x <= g.x1 + 8 && k.y >= g.y0 - 24 && k.y <= g.y1 + 8) k.dead = true;
+      this.mines = this.mines.filter(m => !m.dead);
+      this.crates = this.crates.filter(k => !k.dead);
+      for (let i = 0; i < 30; i++) this.particles.push({ x: rand(g.x0, g.x1), y: g.y1, vx: rand(-1.5, 1.5), vy: rand(-1.5, -0.2), life: randInt(30, 60), max: 60, color: 'rgba(190,190,180,0.7)', size: rand(3, 6), grav: 0.02 });
+      Sound.play('build'); Sound.play('thud');
+      team.ammo[w.id]--;
+      if (!(team.ammo[w.id] > 0)) c.weapon = 'bazooka';
+      this.hooks.onWeaponsChanged && this.hooks.onWeaponsChanged();
+      return;
+    }
     if (w.id === 'bunker') { // shelter: doesn't use up the attack
       if (!this.canPlaceBunker(x, y)) {
         this.texts.push({ x, y: y - 20, text: "Can't build there", color: '#fff', life: 60 });
@@ -1065,6 +1096,12 @@ class Game {
             vx: dir * 2, vy: 5, wind: true, radius: w.radius, damage: 10 * mult, burn: w.damage * mult });
         }
         Sound.play('launch');
+      } else if (w.id === 'zeppelin') {
+        this.projectiles.push({ weapon: 'zeppelin', zeppelin: true, x: x - dir * 750, y: clamp(y - 340, -160, 120), vx: dir * 2.6, vy: 0, dir, tx: x, ty: y,
+          bombs: w.bombs, spacing: w.spacing, dropped: 0, radius: w.radius, damage: w.damage * mult, blastKnock: w.blastKnock,
+          ownerId: -1, ownerTeam: c.team, age: 0, spin: 0, bounce: false, wind: false, cluster: 0, fuse: null });
+        this.texts.push({ x, y: y - 40, text: '🎈 Zeppelin incoming!', color: '#fff', life: 120 });
+        Sound.play('drone');
       } else if (w.id === 'armageddon') {
         const startX = x - dir * 900;
         this.projectiles.push({ weapon: 'bomber', armaPlane: true, x: startX, y: clamp(y - 520, -260, 70), vx: dir * 7, vy: 0, dir, tx: x, ty: y, area: w.area,
@@ -1084,6 +1121,20 @@ class Game {
   }
 
   // Concrete block: a 72x14 slab of new (destructible) ground
+  canPlaceTower(x, gy) {
+    if (gy >= WATER_Y - 10) return false;
+    const g = this.terrain.towerRect(x, gy);
+    if (g.x0 < 4 || g.x1 > WORLD_W - 4 || g.y0 - TOWER.parapet < 20) return false;
+    return !this.chars.some(c => c.alive && c.x > g.x0 - CHAR_R && c.x < g.x1 + CHAR_R && c.y > g.y0 - TOWER.parapet - CHAR_R && c.y < g.y1 + CHAR_R);
+  }
+
+  ladderAt(c) {
+    const L = this.terrain.ladders;
+    if (!L.length) return null;
+    for (const l of L) if (c.x >= l.x0 && c.x <= l.x1 && c.y >= l.y0 - 1 && c.y <= l.y1 + 1) return l;
+    return null;
+  }
+
   canPlaceBunker(x, y) {
     const b = this.terrain.bunkerRect(x, y);
     if (b.x0 < 4 || b.x1 > WORLD_W - 4 || b.y0 < 30 || b.y1 > WATER_Y + 20) return false;
@@ -1416,6 +1467,13 @@ class Game {
     if (c === this.active && c.alive && this.rope && this.rope.state === 'attached') {
       this.updateRopeChar(c);
     } else {
+      // ladders: hold on (no falling); a character dropping into a ladder grabs it
+      if (this.terrain.ladders.length) {
+        const lad = this.ladderAt(c);
+        if (c.onLadder && (!lad || Math.hypot(c.vx, c.vy) > 2.5)) c.onLadder = false;
+        else if (!c.onLadder && lad && c.airborne && c.vy > 0 && c.vy < 6 && Math.abs(c.vx) < 2.5 && c.alive) { c.onLadder = true; c.noFall = false; }
+        if (c.onLadder) { c.vx = 0; c.vy = 0; c.airborne = false; c.shownHp += (Math.max(0, c.hp) - c.shownHp) * 0.15; return; }
+      }
       const jet = c === this.active && this.jet;
       if (jet && (jet.tx || jet.ty) && jet.fuel > 0) {
         c.vx = clamp(c.vx + jet.tx, -4.5, 4.5);
@@ -1550,6 +1608,10 @@ class Game {
       }
       if (p.armaPlane) {
         if (this.stepBomber(p)) this.projectiles.splice(i, 1);
+        continue;
+      }
+      if (p.zeppelin) {
+        if (this.stepZeppelin(p)) this.projectiles.splice(i, 1);
         continue;
       }
       if (p.plane) {
@@ -2395,6 +2457,49 @@ class Game {
       if (p.age % 3 === 0) Sound.play('throw');
     }
     return prog > 1.8;
+  }
+
+  // Zeppelin: drifts slowly over the target and drops a row of bombs, one at each evenly spaced spot
+  stepZeppelin(p) {
+    p.age++;
+    p.x += p.vx;
+    p.spin += 0.4;
+    if (p.age % 30 === 0) Sound.play('drone');
+    while (p.dropped < p.bombs) {
+      const spot = p.tx + (p.dropped - (p.bombs - 1) / 2) * p.spacing * p.dir; // first spot on the side it comes from
+      // bombs keep half the zeppelin's speed while they fall, so release them early by the drift over the fall
+      const h = Math.max(0, this.groundBelow(spot, Math.max(0, p.y)) - (p.y + 24));
+      const tFall = (-1 + Math.sqrt(1 + 2 * GRAVITY * h)) / GRAVITY, drift = Math.abs(p.vx) * 0.5 * tFall;
+      if ((p.x - spot) * p.dir < -drift) break;
+      p.dropped++;
+      this.projectiles.push({ weapon: 'zepbomb', x: p.x, y: p.y + 24, vx: p.vx * 0.5, vy: 1, wind: false, bounce: false, fuse: null,
+        radius: p.radius, damage: p.damage, blastKnock: p.blastKnock, cluster: 0, ownerId: -1, ownerTeam: p.ownerTeam, age: 20, spin: 0 });
+      Sound.play('throw');
+    }
+    return (p.x - p.tx) * p.dir > 900;
+  }
+
+  drawZeppelin(ctx, p) {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    if (p.dir < 0) ctx.scale(-1, 1);
+    ctx.fillStyle = '#868e96';                                                   // tail fins
+    ctx.beginPath(); ctx.moveTo(-58, 0); ctx.lineTo(-78, -20); ctx.lineTo(-66, 0); ctx.lineTo(-78, 20); ctx.closePath(); ctx.fill();
+    const g = ctx.createLinearGradient(0, -24, 0, 24);                            // envelope
+    g.addColorStop(0, '#dee2e6'); g.addColorStop(1, '#868e96');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.ellipse(0, 0, 72, 22, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(73,80,87,0.5)'; ctx.lineWidth = 1;
+    for (let x = -50; x <= 50; x += 20) { ctx.beginPath(); ctx.ellipse(x, 0, 2, 21 * Math.sqrt(1 - (x / 72) ** 2), 0, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.fillStyle = '#c92a2a'; ctx.fillRect(-20, -4, 40, 8);
+    ctx.strokeStyle = '#495057'; ctx.lineWidth = 1;                               // gondola
+    ctx.beginPath(); ctx.moveTo(-12, 18); ctx.lineTo(-10, 26); ctx.moveTo(12, 18); ctx.lineTo(10, 26); ctx.stroke();
+    ctx.fillStyle = '#495057'; ctx.fillRect(-16, 26, 32, 9);
+    ctx.fillStyle = '#ffe066'; for (const wx of [-10, -2, 6]) ctx.fillRect(wx, 28, 4, 3);
+    ctx.strokeStyle = '#343a40'; ctx.lineWidth = 2;                               // propeller
+    const r = 7 * Math.abs(Math.sin(p.spin));
+    ctx.beginPath(); ctx.moveTo(-20, 30 - r); ctx.lineTo(-20, 30 + r); ctx.stroke();
+    ctx.restore();
   }
 
   drawBomber(ctx, p) {
@@ -3360,7 +3465,7 @@ class Game {
     if (this.camManual) return null;
     const st = this.storms.find(s => (s.phase === 'rain' && s.t < 180) || s.intro > 0);
     if (st) return { x: st.x, y: st.y + 160 };
-    const bomber = this.projectiles.find(p => p.armaPlane);
+    const bomber = this.projectiles.find(p => p.armaPlane || p.zeppelin);
     if (bomber) return { x: bomber.tx, y: bomber.ty - 140 }; // watch the target area, not the plane
     if (this.projectiles.length) return this.projectiles[0];
     const m = this.mines.find(x => x.fuse != null);
@@ -3477,6 +3582,15 @@ class Game {
     if (!this.charging && !this.rope) {
       if (left && !right) { this.walk(c, -1); this.camManual = false; }
       else if (right && !left) { this.walk(c, 1); this.camManual = false; }
+    }
+    const lad = (up || down) && !this.charging && this.terrain.ladders.length ? this.ladderAt(c) : null;
+    if (lad && !(up && down)) { // on a ladder ↑/↓ climb instead of aiming
+      c.onLadder = true; c.airborne = false; c.vx = 0; c.vy = 0;
+      const ny = c.y + (up ? -1.7 : 1.7);
+      if (ny >= lad.y0 && ny <= lad.y1 && !this.terrain.collides(lad.cx, ny)) { c.y = ny; c.x += (lad.cx - c.x) * 0.3; }
+      else if (down && ny > lad.y1) c.onLadder = false;
+      this.camManual = false;
+      return;
     }
     const aimSpeed = WEAPON[c.weapon].scope ? 0.3 : 1.2;
     if (up) c.aim = Math.min(85, c.aim + aimSpeed);
@@ -4004,6 +4118,19 @@ class Game {
     const w = WEAPON[this.active.weapon];
     if (w.kind !== 'target') return;
     const { x, y } = this.mouse;
+    if (w.id === 'tower') {
+      const gy = this.groundBelow(x, y), g = this.terrain.towerRect(x, gy), ok = this.canPlaceTower(x, gy);
+      ctx.save();
+      ctx.globalAlpha = 0.4;
+      ctx.fillStyle = ok ? '#9aa0a8' : '#e03131';
+      ctx.fillRect(g.x0, g.y0 - TOWER.parapet, g.x1 - g.x0, g.y1 - g.y0 + TOWER.parapet);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = ok ? '#fff' : '#f55';
+      ctx.lineWidth = 2 / this.zoom;
+      ctx.strokeRect(g.x0, g.y0 - TOWER.parapet, g.x1 - g.x0, g.y1 - g.y0 + TOWER.parapet);
+      ctx.restore();
+      return;
+    }
     if (w.id === 'bunker') {
       const b = this.terrain.bunkerRect(x, y), ok = this.canPlaceBunker(x, y);
       ctx.save();
@@ -4179,6 +4306,7 @@ class Game {
       else if (w.kind === 'vacuum') hint = `${press} launches the vacuum robot · steer it with ${lr} for ${Math.round(w.life / TICK_RATE)} s · ${press} switches between sucking and blowing`;
       else if (w.kind === 'musket') hint = `Hold ${press} to charge the musket · ${w.pellets} black pellets fly in a spread on an arc, then keep rolling along the ground`;
       else if (w.kind === 'cannon') hint = `Hold ${press} to charge the cannon · huge blast where the ball lands, then it rolls on (a flat shot and a downhill slope make it roll fast)`;
+      else if (w.id === 'zeppelin') hint = `${this.isTouch ? 'Tap' : 'Click'} the target · a zeppelin drifts over it and drops ${w.bombs} bombs in a row`;
       else if (w.id === 'armageddon') hint = `${this.isTouch ? 'Tap' : 'Click'} the target · a bomber drops 100 cluster grenades and 3 Nuka Bombs within ${w.area} px of it`;
       else if (w.kind === 'boulder') hint = `Hold ${press} to charge the throw · it explodes and spreads fire on each of its ${w.bounces} bounces`;
       else if (w.kind === 'boomerang') hint = `Hold ${press} to charge the throw · it curves back to you and sends anyone it hits flying`;
@@ -4196,6 +4324,7 @@ class Game {
       else if (w.kind === 'drone') hint = `${press} launches the drone · steer with ${lr} for ${c.flight || 5} s (${this.isTouch ? 'the ⏱ button' : 'F'} changes it)${w.bomber ? ` · ${press} again in flight starts bombing` : ''}`;
       else if (this.lockedWeapon) hint = this.gunBurst ? '' : `Move if you like, then press ${press} for the next shot (${this.shotsFired + 1} of ${WEAPON[this.lockedWeapon].shots})`;
       else if (w.kind === 'leak') hint = `${press} sets a leaking toxic barrel down next to you · the sludge pours out ${c.facing > 0 ? 'to the right' : 'to the left'} (away from you) for ${Math.round(w.flow / TICK_RATE)} s`;
+      else if (w.id === 'tower') hint = `${this.isTouch ? 'Tap' : 'Click'} where to build a watchtower (it stands on the ground below) · climb its ladder with ${this.isTouch ? '▲ ▼' : '↑/↓'} · doesn't use your attack`;
       else if (w.id === 'bunker') hint = `${this.isTouch ? 'Tap' : 'Click'} where to build a huge indestructible bunker · walk in through its bottom tunnels to shelter from blasts · doesn't use your attack`;
       else if (w.id === 'concrete') hint = `${this.isTouch ? 'Tap' : 'Click'} the map to place a block · ${this.isTouch ? '↻ button' : 'R'} rotates · doesn't use your attack`;
       else if (w.kind === 'target') hint = this.isTouch ? 'Tap the map to pick a target' : 'Click the map to pick a target';
@@ -4871,6 +5000,17 @@ class Game {
         ctx.restore();
         this.drawVacuum(ctx, p);
         return;
+      case 'zeppelin':
+        ctx.restore();
+        this.drawZeppelin(ctx, p);
+        return;
+      case 'zepbomb':
+        ctx.rotate(Math.atan2(p.vy, p.vx));
+        ctx.fillStyle = '#343a40';
+        ctx.beginPath(); ctx.ellipse(0, 0, 9, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#868e96'; ctx.fillRect(-12, -5, 4, 10);
+        ctx.fillStyle = '#c92a2a'; ctx.fillRect(2, -4.5, 2, 9);
+        break;
       case 'bomber':
         ctx.restore();
         this.drawBomber(ctx, p);

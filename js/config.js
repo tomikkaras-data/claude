@@ -9,6 +9,7 @@ let WATER_Y = WORLD_H - 46;          // anything below this line drowns
 const TICK_RATE = 60;                // fixed simulation steps per second
 const GRAVITY = 0.22;                // px / tick^2
 const CHAR_R = 10;
+const TOWER = { w: 84, h: 260, wall: 10, leg: 10, room: 50, slab: 10, hatch: 11, door: 38, parapet: 16 }; // watchtower size (px)
 const BUNKER = { w: 220, h: 100, wall: 18, roof: 34, floor: 14, door: 36 }; // anti-nuke shelter size (px)                   // character body radius
 const MAX_POWER_SPEED = 15;          // launch speed at full power (px / tick)
 const WIND_ACC = 0.055;              // horizontal acceleration per unit of wind
@@ -118,6 +119,8 @@ const WEAPONS = [
     note: 'heavy grenade · pulls everything except the thrower within 100 px from the moment it leaves the hand (stronger the closer) · within 50 px things stick to it · implodes after 4 s · radius/damage = the implosion blast' },
   { id: 'gatling',   name: 'Gatling Gun',  icon: '⚙️', group: 'epic', fam: 'gun', kind: 'burst', bullets: 24, spread: 3, range: 900, damage: 4, radius: 5, ammo: 1, crate: 1, note: 'per bullet · 24 bullets' },
   { id: 'airstrike', name: 'Air Strike',   icon: '✈️', key: '7', group: 'epic', fam: 'sky', kind: 'target', radius: 30, damage: 30, ammo: 1, missiles: 5, note: 'per missile · 5 missiles' },
+  { id: 'zeppelin',  name: 'Zeppelin Strike', icon: '🎈', group: 'epic', fam: 'sky', kind: 'target', bombs: 7, spacing: 40, radius: 50, damage: 55, blastKnock: 1.4, ammo: 1, crate: 1,
+    note: 'a slow zeppelin drifts over where you click and drops 7 bazooka-sized bombs in a row · radius/damage = each bomb' },
   { id: 'napalm',    name: 'Napalm Strike', icon: '🔥', group: 'epic', fam: 'sky', kind: 'target', radius: 16, damage: 1, canisters: 4, ammo: 1, crate: 1, note: 'burn damage, 6 times a second' },
   { id: 'anvil',     name: 'Lava Anvil',   icon: '🔨', group: 'epic', fam: 'sky', kind: 'target', radius: 24, damage: 55, ammo: 1, crate: 2 },
   { id: 'kamikaze',  name: 'Kamikaze Plane', icon: '🛩️', group: 'epic', fam: 'sky', kind: 'slingplane', charge: true, power: 15, radius: 25, damage: 15, ammo: 1, crate: 1,
@@ -173,6 +176,8 @@ const WEAPONS = [
   { id: 'concrete',  name: 'Concrete Block', icon: '🧱', group: 'tool', fam: 'protect', kind: 'target', tool: true, ammo: 1, crate: 3 },
   { id: 'bunker',    name: 'Anti-Nuke Bunker', icon: '🏚️', group: 'tool', fam: 'protect', kind: 'target', tool: true, ammo: 1, crate: 1,
     note: 'place a huge indestructible shelter anywhere (not on top of anyone) · walk in through the tunnels at the bottom · blasts outside can\'t hurt anyone inside' },
+  { id: 'tower',     name: 'Watchtower', icon: '🗼', group: 'tool', fam: 'protect', kind: 'target', tool: true, ammo: 1, crate: 1,
+    note: 'build a tall indestructible tower on the ground below where you click · climb its ladder with ↑/↓ · a small shelter room under the roof · shoot from the roof behind the battlements' },
   { id: 'suit',      name: 'Hazmat Suit',  icon: '🦺', group: 'tool', fam: 'protect', kind: 'suit', tool: true, ammo: 1,
     note: 'blocks toxic, plasma and fire damage while worn · you only see through the mask' },
   { id: 'supply',    name: 'Supply Call',  icon: '📻', group: 'tool', fam: 'support', kind: 'target', tool: true, ammo: 0, crate: 1,

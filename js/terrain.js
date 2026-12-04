@@ -21,7 +21,9 @@ class Terrain {
     this.ctx = this.canvas.getContext('2d');
     this.hard = new Uint8Array(w * h);   // indestructible pixels (city buildings and blocks)
     this.buildings = [];
-    this.bunkers = [];                   // placed anti-nuke shelters
+    this.bunkers = [];                   // placed anti-nuke shelters (and watchtower rooms)
+    this.ladders = [];                   // climbable ladders (watchtowers)
+    this.roofs = [];                     // watchtower roofs (walking can't carry you over the battlements)
     this.bunkerMask = null;             // their (impenetrable) shell pixels                 // city buildings, so they can collapse when undermined
     this.dirty = false;
     this.hardCanvas = null;
@@ -438,6 +440,97 @@ class Terrain {
     ctx.beginPath();
     for (let x = b.x0 + 30; x < b.x1 - 30; x += 6) { ctx.moveTo(x, b.y0 - 3); ctx.arc(x + 3, b.y0 - 5, 3.5, Math.PI, Math.PI * 3); }
     ctx.stroke();
+    ctx.restore();
+  }
+
+  // Watchtower standing on the ground at (cx, gy): returns its geometry
+  towerRect(cx, gy) {
+    const T = TOWER, x0 = Math.round(cx - T.w / 2), x1 = x0 + T.w, y1 = Math.round(gy) + 4, y0 = y1 - T.h;
+    const g = { cx: Math.round(cx), x0, x1, y0, y1 };
+    g.roomTop = y0 + T.slab; g.roomBot = g.roomTop + T.room; g.floorBot = g.roomBot + T.slab; // room under the roof
+    g.lx0 = g.cx - T.hatch; g.lx1 = g.cx + T.hatch;                                        // hatches / ladder column
+    g.legL = [x0 + 8, x0 + 8 + T.leg]; g.legR = [x1 - 8 - T.leg, x1 - 8];                  // lower walls
+    g.base = y1 - 4; g.doorTop = g.base - T.door;
+    return g;
+  }
+
+  placeTower(cx, gy) {
+    const g = this.towerRect(cx, gy), T = TOWER, { w, h } = this;
+    if (!this.bunkerMask) this.bunkerMask = new Uint8Array(w * h);
+    const solid = (x, y) => {
+      if (y < g.y0 - T.parapet || y >= g.y1 || x < g.x0 || x >= g.x1) return 0;           // 0 = leave terrain alone
+      const inHatch = x >= g.lx0 && x <= g.lx1;
+      if (y < g.y0) return (x < g.x0 + 8 || x >= g.x1 - 8) ? 1 : -1;                    // battlements, open middle
+      if (y < g.roomTop) return inHatch ? -1 : 1;                                        // roof slab with hatch
+      if (y < g.roomBot) return (x < g.x0 + T.wall || x >= g.x1 - T.wall) ? 1 : -1;      // room walls / room
+      if (y < g.floorBot) return inHatch ? -1 : 1;                                       // room floor with hatch
+      const inLegL = x >= g.legL[0] && x < g.legL[1], inLegR = x >= g.legR[0] && x < g.legR[1];
+      if (y >= g.base) return x >= g.legL[0] && x < g.legR[1] ? 1 : 0;                   // ground floor slab
+      if (inLegL || inLegR) return y >= g.doorTop ? -1 : 1;                              // walls with doors at the bottom
+      if (x >= g.legL[1] && x < g.legR[0]) return -1;                                    // hollow shaft
+      return 0;
+    };
+    for (let y = Math.max(0, g.y0 - T.parapet); y < Math.min(h, g.y1); y++) {
+      for (let x = Math.max(0, g.x0); x < Math.min(w, g.x1); x++) {
+        const v = solid(x, y), i = y * w + x;
+        if (v === 1) { this.mask[i] = 1; this.hard[i] = 1; this.bunkerMask[i] = 1; }
+        else if (v === -1) { this.mask[i] = 0; this.hard[i] = 0; this.bunkerMask[i] = 0; }
+      }
+    }
+    // clear the soil painted inside the hollow parts
+    this.ctx.save();
+    this.ctx.globalCompositeOperation = 'destination-out';
+    this.ctx.fillStyle = '#000';
+    this.ctx.fillRect(g.x0, g.roomTop, g.x1 - g.x0, g.roomBot - g.roomTop);
+    this.ctx.fillRect(g.legL[0], g.floorBot, g.legR[1] - g.legL[0], g.base - g.floorBot);
+    this.ctx.fillRect(g.x0, g.y0 - T.parapet, g.x1 - g.x0, T.parapet);
+    this.ctx.restore();
+    // the room under the roof is a shelter like the bunker's; the ladder runs from the ground floor to the roof
+    this.bunkers.push({ tower: true, x0: g.x0, x1: g.x1, y0: g.y0, y1: g.floorBot, ix0: g.x0 + T.wall, ix1: g.x1 - T.wall, iy0: g.roomTop, iy1: g.roomBot, dy0: Infinity });
+    this.roofs.push({ x0: g.x0 + 8, x1: g.x1 - 8, y: g.y0 });
+    this.ladders.push({ x0: g.cx - 16, x1: g.cx + 16, cx: g.cx, y0: g.y0 - CHAR_R - 1, y1: g.base - CHAR_R - 1 });
+    this.drawTower(g);
+    return g;
+  }
+
+  drawTower(g) {
+    const ctx = this.ensureHardCanvas().getContext('2d'), T = TOWER;
+    ctx.save();
+    const stone = (x, y, ww, hh) => {
+      ctx.fillStyle = '#9aa0a8'; ctx.fillRect(x, y, ww, hh);
+      ctx.strokeStyle = 'rgba(60,64,70,0.45)'; ctx.lineWidth = 1;
+      for (let yy = y + 8; yy < y + hh; yy += 8) { ctx.beginPath(); ctx.moveTo(x, yy + 0.5); ctx.lineTo(x + ww, yy + 0.5); ctx.stroke(); }
+      for (let yy = y, r = 0; yy < y + hh; yy += 8, r++) for (let xx = x + (r % 2 ? 6 : 0); xx < x + ww; xx += 12) { ctx.beginPath(); ctx.moveTo(xx + 0.5, yy); ctx.lineTo(xx + 0.5, Math.min(y + hh, yy + 8)); ctx.stroke(); }
+    };
+    // dark insides first
+    ctx.fillStyle = '#34373c';
+    ctx.fillRect(g.legL[1], g.floorBot, g.legR[0] - g.legL[1], g.base - g.floorBot);
+    ctx.fillRect(g.x0 + T.wall, g.roomTop, g.x1 - g.x0 - 2 * T.wall, g.roomBot - g.roomTop);
+    ctx.fillStyle = '#2a2c30';
+    ctx.fillRect(g.legL[0], g.doorTop, T.leg, g.base - g.doorTop); ctx.fillRect(g.legR[0], g.doorTop, T.leg, g.base - g.doorTop);
+    // lower walls, room walls, floors, roof
+    stone(g.legL[0], g.floorBot, T.leg, g.doorTop - g.floorBot); stone(g.legR[0], g.floorBot, T.leg, g.doorTop - g.floorBot);
+    stone(g.legL[0], g.base, g.legR[1] - g.legL[0], 4);
+    stone(g.x0, g.roomTop, T.wall, g.roomBot - g.roomTop); stone(g.x1 - T.wall, g.roomTop, T.wall, g.roomBot - g.roomTop);
+    stone(g.x0, g.roomBot, g.lx0 - g.x0, T.slab); stone(g.lx1 + 1, g.roomBot, g.x1 - g.lx1 - 1, T.slab);
+    stone(g.x0, g.y0, g.lx0 - g.x0, T.slab); stone(g.lx1 + 1, g.y0, g.x1 - g.lx1 - 1, T.slab);
+    // battlements on the roof
+    stone(g.x0, g.y0 - T.parapet, 8, T.parapet); stone(g.x1 - 8, g.y0 - T.parapet, 8, T.parapet);
+    ctx.fillStyle = '#7d838c'; ctx.fillRect(g.x0, g.y0 - 2, g.x1 - g.x0, 2);
+    // arrow slits in the room walls
+    ctx.fillStyle = '#1d1f22';
+    ctx.fillRect(g.x0 + 3, g.roomTop + 16, 4, 14); ctx.fillRect(g.x1 - 7, g.roomTop + 16, 4, 14);
+    // ladder all the way up the middle
+    ctx.strokeStyle = '#8b5a2b'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(g.cx - 7, g.y0 - 4); ctx.lineTo(g.cx - 7, g.base); ctx.moveTo(g.cx + 7, g.y0 - 4); ctx.lineTo(g.cx + 7, g.base);
+    for (let y = g.y0; y < g.base; y += 7) { ctx.moveTo(g.cx - 7, y); ctx.lineTo(g.cx + 7, y); }
+    ctx.stroke();
+    // open roof hatch lid, a lamp in the room, a flag on the battlement
+    ctx.fillStyle = '#6b4226'; ctx.save(); ctx.translate(g.lx1 + 1, g.y0); ctx.rotate(-1.1); ctx.fillRect(0, -3, 18, 3); ctx.restore();
+    ctx.fillStyle = 'rgba(255,220,120,0.9)'; ctx.beginPath(); ctx.arc(g.x0 + 20, g.roomTop + 6, 2.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#4a4d52'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(g.x1 - 4, g.y0 - T.parapet); ctx.lineTo(g.x1 - 4, g.y0 - T.parapet - 26); ctx.stroke();
+    ctx.fillStyle = '#e03131'; ctx.beginPath(); ctx.moveTo(g.x1 - 4, g.y0 - T.parapet - 26); ctx.lineTo(g.x1 + 14, g.y0 - T.parapet - 21); ctx.lineTo(g.x1 - 4, g.y0 - T.parapet - 16); ctx.fill();
     ctx.restore();
   }
 
