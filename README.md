@@ -27,7 +27,7 @@ python3 -m http.server 8000
 | Map size | Small (1600×900), Medium (2400×1100) or Large (3200×1300) |
 | Mines | None, A few or Lots (scattered around the map at the start) |
 | Crates | None, Normal (supply drop every 3 turns) or Lots (every 2 turns) |
-| Arsenal | **Standard** (the normal ammo, at least one of every weapon), **Minimal** (only basic weapons and movement items, all unlimited; no rare, huge-blast or high-damage weapons, and only wooden crates) or **Everything unlimited** |
+| Arsenal | What every team starts with (see Arsenals below): **Survival**, **Basic**, **Normal**, **Standard** (default) or **Unlimited** |
 | Weapon settings | Damage, blast radius and starting ammo for every weapon (see below) |
 | Friendly fire | On (default: anyone can be hurt, including yourself) or Off (teammates and yourself are safe) |
 | Theme | Random, Grassy land, Sand, Winter, Volcanic or City (mixed) |
@@ -35,6 +35,18 @@ python3 -m http.server 8000
 | Crate labels | Hidden (surprise) or show what's inside each crate as small text above it |
 
 You need at least two different teams to start. The menu remembers your setup.
+
+## Arsenals
+
+| Arsenal | Starting weapons | Crates |
+|---|---|---|
+| **Survival** | Only the Boomerang, Baseball Bat and Desert Eagle (unlimited) plus the basic tools: Ninja Rope, Parachute ×3, Drill, Pickaxe and Rest & Heal ×2 | All kinds – crates are how you get anything else |
+| **Basic** | Every basic weapon, unlimited, plus the basic tools | Only wooden crates (health, power-ups, armor) |
+| **Normal** | Basic weapons unlimited, every rare weapon ×2, every epic weapon ×1, all tools; no legendary weapons | No alien crates, and nothing legendary comes out of crates or Supply Calls |
+| **Standard** | The usual amounts: at least one of every weapon (Weapon settings can change them) | All kinds |
+| **Unlimited** | Everything, unlimited | All kinds |
+
+Weapons you don't have stay hidden until you pick some up. A monster alien blob always has its own four weapons, whatever the arsenal.
 
 ## Monster alien blob
 

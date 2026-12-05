@@ -11,6 +11,8 @@ class Game {
     this.settings = settings;
     this.hooks = hooks || {};
     this.arsenal = settings.arsenal || (settings.unlimitedAmmo ? 'unlimited' : 'standard');
+    if (this.arsenal === 'minimal') this.arsenal = 'basic';
+    this.limitedArsenal = ['survival', 'basic', 'normal'].includes(this.arsenal); // weapons you don't have stay hidden
     applyWeaponConfig(settings.weapons, this.arsenal);
 
     const size = MAP_SIZES[settings.mapSize] || MAP_SIZES.medium;
@@ -140,6 +142,14 @@ class Game {
     c.x = rand(R + 20, WORLD_W - R - 20); c.y = WATER_Y - R * 0.25; c.airborne = true; // float in the sea
   }
 
+  // Something the character can actually use (limited arsenals may have no bazooka at all)
+  fallbackWeapon(c) {
+    if (c.monster) return 'slimebazooka';
+    for (const id of ['bazooka', 'grenade', 'shotgun', 'boomerang', 'deagle', 'bat']) if (this.hasAmmo(c, id)) return id;
+    const w = WEAPONS.find(w => w.group !== 'tool' && this.hasAmmo(c, w.id));
+    return w ? w.id : this.hasAmmo(c, 'skip') ? 'skip' : 'bazooka';
+  }
+
   // The monster has unlimited use of its own few weapons and nothing else
   hasAmmo(c, id) { return c.monster ? MONSTER_WEAPONS.has(id) : this.teams[c.team].ammo[id] > 0; }
   useAmmo(c, id) { if (!c.monster) this.teams[c.team].ammo[id]--; }
@@ -180,9 +190,11 @@ class Game {
     return null;
   }
 
-  // Minimal arsenal: no rare weapons, so only wooden crates
+  // Basic arsenal: only wooden crates (no new weapons); Normal: no legendary weapons, so no alien crates
   crateType(type) {
-    return this.arsenal === 'minimal' ? 'wood' : type;
+    if (this.arsenal === 'basic') return type === 'firebarrel' || type === 'toxicbarrel' ? type : 'wood';
+    if (this.arsenal === 'normal' && type === 'alien') return 'steel';
+    return type;
   }
 
   makeCrate(x, y, type, chute, content) {
@@ -193,13 +205,13 @@ class Game {
   rollCrate(type) {
     const pick = arr => arr[randInt(0, arr.length - 1)];
     if (type === 'alien') return { kind: 'weapon', id: pick(WEAPONS.filter(w => w.alien)).id, amount: 1 };
-    if (type === 'steel') { const w = pick(WEAPONS.filter(w => w.crate && !w.alien)); return { kind: 'weapon', id: w.id, amount: w.crate }; }
+    if (type === 'steel') { const w = pick(WEAPONS.filter(w => w.crate && !w.alien && !(this.arsenal === 'normal' && w.group === 'legendary'))); return { kind: 'weapon', id: w.id, amount: w.crate }; }
     if (type !== 'wood') return null; // barrels
     const r = Math.random();
     if (r < 0.35) return { kind: 'heal', amount: 35 };
     if (r < 0.5) return { kind: 'power' };
     if (r < 0.65) return { kind: 'armor' };
-    const pool = this.arsenal === 'minimal' ? [] : WEAPONS.filter(w => !w.tool && w.kind !== 'skip' && !w.crate && isFinite(WEAPON_DEFAULTS[w.id].ammo));
+    const pool = this.arsenal === 'basic' ? [] : WEAPONS.filter(w => !w.tool && w.kind !== 'skip' && !w.crate && isFinite(WEAPON_DEFAULTS[w.id].ammo) && !(this.arsenal === 'normal' && w.group === 'legendary'));
     if (!pool.length) return { kind: 'heal', amount: 35 };
     const w = pick(pool);
     return { kind: 'ammo', id: w.id, amount: w.id === 'mine' || w.id === 'cluster' ? 2 : 1 };
@@ -454,7 +466,7 @@ class Game {
     this.dazedNow = this.active.dazed > 0;
     if (this.dazedNow) this.active.dazed--;
     if (this.active.wet > 0) this.active.wet--;
-    if (!(team.ammo[this.active.weapon] > 0)) this.active.weapon = 'bazooka';
+    if (!this.hasAmmo(this.active, this.active.weapon)) this.active.weapon = this.fallbackWeapon(this.active);
     Sound.play('turn');
     this.hooks.onWeaponsChanged && this.hooks.onWeaponsChanged();
   }
@@ -1042,7 +1054,7 @@ class Game {
     if (w.id === 'supply') { // call in a parachute crate holding a specific epic or legendary weapon
       const spots = this.terrain.standSpots(clamp(x, 30, WORLD_W - 30));
       if (!spots.length) { this.texts.push({ x, y: y - 20, text: 'Nowhere to land there', color: '#fff', life: 60 }); return; }
-      const pool = WEAPONS.filter(o => o.group === 'epic' || o.group === 'legendary');
+      const pool = WEAPONS.filter(o => o.group === 'epic' || (o.group === 'legendary' && this.arsenal !== 'normal'));
       const pick = pool[randInt(0, pool.length - 1)];
       const k = this.makeCrate(clamp(x, 30, WORLD_W - 30), Math.max(-30, spots[0] - 420), 'supply', true, { kind: 'weapon', id: pick.id, amount: 1 });
       this.crates.push(k);
@@ -3404,6 +3416,12 @@ class Game {
   update() {
     this.tick++;
     if (this.active && this.active.monster && !MONSTER_WEAPONS.has(this.active.weapon)) this.active.weapon = 'slimebazooka';
+    // a weapon that just ran out is swapped for one the player still has (after the shot is underway)
+    const a = this.active;
+    if (a && this.state === 'turn' && !this.lockedWeapon && !this.gunBurst && !this.charging && !this.hasAmmo(a, a.weapon) && !(a.weapon === 'suit' && a.ownsSuit) && this.tick % 10 === 0) {
+      const fb = this.fallbackWeapon(a);
+      if (fb !== a.weapon) { a.weapon = fb; this.hooks.onWeaponsChanged && this.hooks.onWeaponsChanged(); }
+    }
     this.updateRope();
     for (const c of this.chars) this.updateChar(c);
     this.updateProjectiles();

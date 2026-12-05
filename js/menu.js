@@ -38,6 +38,7 @@ const App = {
         // settings from older versions pick up new defaults
         if (!(saved.version >= 2)) saved.friendlyFire = true;
         if (!saved.arsenal) saved.arsenal = saved.unlimitedAmmo ? 'unlimited' : 'standard';
+        if (saved.arsenal === 'minimal') saved.arsenal = 'basic';
         delete saved.unlimitedAmmo;
         saved.version = SETTINGS_VERSION;
         s = { ...s, ...saved };
@@ -233,7 +234,7 @@ const App = {
     const n = Object.keys(this.settings.weapons || {}).length;
     const parts = [];
     if (this.settings.arsenal === 'unlimited') parts.push('All weapons unlimited');
-    if (this.settings.arsenal === 'minimal') parts.push('Minimal arsenal');
+    if (['survival', 'basic', 'normal'].includes(this.settings.arsenal)) parts.push({ survival: 'Survival', basic: 'Basic', normal: 'Normal' }[this.settings.arsenal] + ' arsenal');
     if (n) parts.push(`${n} weapon${n > 1 ? 's' : ''} changed`);
     $('weaponsSummary').textContent = parts.length ? parts.join(' · ') : 'All weapons at default values';
   },
@@ -262,10 +263,10 @@ const App = {
       const show = v => (v === Infinity || v < 0 ? '' : String(v));
       el.value = show(o != null ? o : d);
       if (field === 'ammo' && s.arsenal !== 'standard') {
-        const on = s.arsenal === 'unlimited' || MINIMAL_WEAPONS.has(w.id);
-        el.value = on ? '' : '0';
+        const a = presetAmmo(w, s.arsenal);
+        el.value = a === Infinity ? '' : String(a);
         el.disabled = true;
-        el.title = s.arsenal === 'unlimited' ? 'All weapons unlimited is on' : 'Set by the Minimal arsenal';
+        el.title = `Set by the ${(ARSENALS[s.arsenal] || {}).label || s.arsenal} arsenal`;
       }
       const mark = () => el.classList.toggle('changed', o != null || (s.weapons[w.id] || {})[field] != null);
       el.onchange = () => {
@@ -365,7 +366,7 @@ const App = {
     const tabs = document.createElement('div');
     tabs.className = 'wtabs';
     for (const [gid, label] of GROUPS) {
-      const has = WEAPONS.some(w => w.group === gid && (c.monster ? MONSTER_WEAPONS.has(w.id) : !((w.crate || g.arsenal === 'minimal') && !(team.ammo[w.id] > 0) && !(w.id === 'suit' && c.ownsSuit))));
+      const has = WEAPONS.some(w => w.group === gid && (c.monster ? MONSTER_WEAPONS.has(w.id) : !((w.crate || g.limitedArsenal) && !(team.ammo[w.id] > 0) && !(w.id === 'suit' && c.ownsSuit))));
       if (!has) continue;
       const tb = document.createElement('button');
       tb.type = 'button';
@@ -377,7 +378,7 @@ const App = {
     bar.appendChild(tabs);
     for (const [gid, label] of GROUPS) {
       // special weapons only show once the team has some
-      const items = WEAPONS.filter(w => w.group === gid && (c.monster ? MONSTER_WEAPONS.has(w.id) : !((w.crate || g.arsenal === 'minimal') && !(team.ammo[w.id] > 0) && !(w.id === 'suit' && c.ownsSuit))));
+      const items = WEAPONS.filter(w => w.group === gid && (c.monster ? MONSTER_WEAPONS.has(w.id) : !((w.crate || g.limitedArsenal) && !(team.ammo[w.id] > 0) && !(w.id === 'suit' && c.ownsSuit))));
       if (!items.length) continue;
       const sec = document.createElement('div');
       sec.className = 'wgroup' + (gid === this.weaponTab ? ' active' : '');

@@ -223,27 +223,42 @@ const WEAPON_FIELDS = ['damage', 'radius', 'ammo', 'bombletDamage'];
 //   minimal   - only basic weapons and movement items, all unlimited; nothing rare or huge
 //   unlimited - every weapon, special ones included, unlimited
 const ARSENALS = {
+  survival:  { label: 'Survival (boomerang, bat, Desert Eagle + basic tools)' },
+  basic:     { label: 'Basic (basic weapons only, unlimited)' },
+  normal:    { label: 'Normal (basic unlimited, rare ×2, epic ×1, no legendary)' },
   standard:  { label: 'Standard (at least 1 of everything)' },
-  minimal:   { label: 'Minimal (basic weapons + movement, unlimited)' },
-  unlimited: { label: 'Everything unlimited' },
+  unlimited: { label: 'Unlimited (everything, unlimited)' },
 };
-const MINIMAL_WEAPONS = new Set(['bazooka', 'grenade', 'shotgun', 'mp5', 'bat', 'mine',
-  'rope', 'sling', 'jetpack', 'parachute', 'drill', 'pickaxe', 'teleport', 'skip']);
+// The basic tool set every limited arsenal starts with, and the Survival starting weapons
+const BASIC_TOOLS = new Set(['rope', 'parachute', 'drill', 'pickaxe', 'skip']);
+const SURVIVAL_WEAPONS = new Set(['boomerang', 'bat', 'deagle']);
+// Starting ammo a preset arsenal sets for a weapon (null = use the normal amounts / Weapon settings)
+function presetAmmo(w, arsenal) {
+  const d = WEAPON_DEFAULTS[w.id].ammo;
+  const tool = w.group === 'tool';
+  switch (arsenal) {
+    case 'unlimited': return Infinity;
+    case 'survival': return SURVIVAL_WEAPONS.has(w.id) ? Infinity : w.id === 'skip' ? 2 : BASIC_TOOLS.has(w.id) ? d : 0; // only 2 rests, or matches could last forever
+    case 'basic': return w.group === 'basic' ? Infinity : BASIC_TOOLS.has(w.id) ? d : 0;
+    case 'normal': return w.group === 'basic' ? Infinity : w.group === 'rare' ? 2 : w.group === 'epic' ? 1 : tool ? d : 0;
+    default: return null;
+  }
+}
 
 function applyWeaponConfig(overrides, arsenal) {
   const over = overrides || {};
-  const unlimited = arsenal === 'unlimited' || arsenal === true;
-  const minimal = arsenal === 'minimal';
+  if (arsenal === true) arsenal = 'unlimited';
+  if (arsenal === 'minimal') arsenal = 'basic';       // older saved setting
+  const preset = arsenal && arsenal !== 'standard';
   for (const w of WEAPONS) {
     const d = WEAPON_DEFAULTS[w.id];
     for (const f of WEAPON_FIELDS) if (f in d) w[f] = d[f];
-    if (unlimited) w.ammo = Infinity;
-    if (minimal) w.ammo = MINIMAL_WEAPONS.has(w.id) ? Infinity : 0;
+    if (preset) w.ammo = presetAmmo(w, arsenal);
     const o = over[w.id];
     if (!o) continue;
     for (const f of WEAPON_FIELDS) {
       if (!(f in d) || o[f] == null || !isFinite(o[f])) continue;
-      if (f === 'ammo' && (unlimited || minimal)) continue; // presets decide the ammo
+      if (f === 'ammo' && preset) continue; // presets decide the ammo
       w[f] = f === 'ammo' && o[f] < 0 ? Infinity : o[f];
     }
   }
