@@ -150,7 +150,18 @@ const App = {
         swatches.appendChild(b);
       }
 
-      row.append(num, name, toggle, swatches);
+      const ctrl = document.createElement('div');
+      ctrl.className = 'ctrl';
+      const mon = document.createElement('button');
+      mon.type = 'button';
+      mon.className = 'monster-btn' + (p.monster ? ' on' : '');
+      mon.textContent = '👾';
+      mon.title = p.monster ? 'Monster alien blob (click for a normal character)' : 'Make this a monster alien blob: huge, 1000 HP, slow, swims, only slime weapons';
+      mon.setAttribute('aria-pressed', p.monster ? 'true' : 'false');
+      mon.setAttribute('aria-label', `Monster alien blob for character ${i + 1}`);
+      mon.onclick = () => { p.monster = !p.monster; this.save(); this.renderPlayers(); };
+      ctrl.append(toggle, mon);
+      row.append(num, name, ctrl, swatches);
       list.appendChild(row);
     }
     this.validate();
@@ -173,6 +184,7 @@ const App = {
       name: (p.name || '').trim() || DEFAULT_NAMES[i],
       cpu: p.cpu,
       team: p.team,
+      monster: !!p.monster,
     }));
     if (this.game) this.game.destroy();
     // On phones and tablets go fullscreen (also hides the browser bars)
@@ -353,7 +365,7 @@ const App = {
     const tabs = document.createElement('div');
     tabs.className = 'wtabs';
     for (const [gid, label] of GROUPS) {
-      const has = WEAPONS.some(w => w.group === gid && !((w.crate || g.arsenal === 'minimal') && !(team.ammo[w.id] > 0) && !(w.id === 'suit' && c.ownsSuit)));
+      const has = WEAPONS.some(w => w.group === gid && (c.monster ? MONSTER_WEAPONS.has(w.id) : !((w.crate || g.arsenal === 'minimal') && !(team.ammo[w.id] > 0) && !(w.id === 'suit' && c.ownsSuit))));
       if (!has) continue;
       const tb = document.createElement('button');
       tb.type = 'button';
@@ -365,7 +377,7 @@ const App = {
     bar.appendChild(tabs);
     for (const [gid, label] of GROUPS) {
       // special weapons only show once the team has some
-      const items = WEAPONS.filter(w => w.group === gid && !((w.crate || g.arsenal === 'minimal') && !(team.ammo[w.id] > 0) && !(w.id === 'suit' && c.ownsSuit)));
+      const items = WEAPONS.filter(w => w.group === gid && (c.monster ? MONSTER_WEAPONS.has(w.id) : !((w.crate || g.arsenal === 'minimal') && !(team.ammo[w.id] > 0) && !(w.id === 'suit' && c.ownsSuit))));
       if (!items.length) continue;
       const sec = document.createElement('div');
       sec.className = 'wgroup' + (gid === this.weaponTab ? ' active' : '');
@@ -379,7 +391,7 @@ const App = {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'weapon' + (c.weapon === w.id ? ' on' : '');
-        const ammo = team.ammo[w.id];
+        const ammo = c.monster ? Infinity : team.ammo[w.id];
         b.disabled = !humanCanPick || !(ammo > 0 || (w.id === 'suit' && c.ownsSuit));
         b.title = w.key ? `${w.name} (${w.key})` : w.name;
         b.innerHTML = (w.key ? `<span class="key">${w.key}</span>` : '') +

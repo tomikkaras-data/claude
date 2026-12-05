@@ -91,6 +91,10 @@ input[type="range"] { accent-color: var(--accent); }
 }
 .player-row .num { text-align: center; color: var(--muted); font-weight: 700; }
 
+.ctrl { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.ctrl .toggle { flex: 1; min-width: 0; }
+.monster-btn { flex: none; width: 34px; height: 30px; padding: 0; border-radius: 8px; border: 1px solid #3a4260; background: var(--panel); font-size: 1.05rem; line-height: 1; filter: grayscale(1); opacity: 0.6; }
+.monster-btn.on { filter: none; opacity: 1; background: #2b8a3e; border-color: #69db7c; }
 .toggle { display: flex; border-radius: 8px; overflow: hidden; border: 1px solid #3a4260; }
 .toggle button {
   flex: 1;

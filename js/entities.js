@@ -40,11 +40,12 @@ function launchProjectile(weapon, shooter, power, fuseTicks) {
   const a = shooter.aim * Math.PI / 180;
   const dx = Math.cos(a) * shooter.facing;
   const dy = -Math.sin(a);
-  const speed = power * MAX_POWER_SPEED;
+  const speed = power * MAX_POWER_SPEED * (weapon.speedMult || 1);
+  const gap = (shooter.r || CHAR_R) + 6;   // start just outside the shooter's body
   return {
     weapon: weapon.id,
-    x: shooter.x + dx * 16,
-    y: shooter.y + dy * 16,
+    x: shooter.x + dx * gap,
+    y: shooter.y + dy * gap,
     vx: dx * speed,
     vy: dy * speed,
     wind: !!weapon.wind,
@@ -92,7 +93,7 @@ function stepProjectile(p, env) {
         if (!c.alive) continue;
         if (c.id === p.ownerId && p.age < 12) continue;
         const ddx = c.x - p.x, ddy = c.y - p.y;
-        if (ddx * ddx + ddy * ddy < (CHAR_R + 3) * (CHAR_R + 3)) return 'impact';
+        if (ddx * ddx + ddy * ddy < (RAD(c) + 3) * (RAD(c) + 3)) return 'impact';
       }
     }
   }
@@ -109,7 +110,7 @@ function traceRay(env, x, y, dx, dy, range, ignoreId) {
     if (env.terrain.isSolid(px, py)) return { x: px, y: py, hit: null, solid: true };
     for (const c of env.chars) {
       if (!c.alive || c.id === ignoreId) continue;
-      if ((c.x - px) ** 2 + (c.y - py) ** 2 < CHAR_R * CHAR_R) return { x: px, y: py, hit: c };
+      if ((c.x - px) ** 2 + (c.y - py) ** 2 < RAD(c) * RAD(c)) return { x: px, y: py, hit: c };
     }
     if (py > WATER_Y || px < 0 || px > WORLD_W) return { x: px, y: py, hit: null };
   }

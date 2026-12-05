@@ -89,7 +89,7 @@ class AIController {
 
   simulate(weapon, angle, facing, power) {
     const c = this.c;
-    const shooter = { x: c.x, y: c.y, aim: angle, facing, id: c.id, team: c.team };
+    const shooter = { x: c.x, y: c.y, aim: angle, facing, id: c.id, team: c.team, r: c.r };
     const p = launchProjectile(weapon, shooter, power);
     const env = this.env();
     for (let i = 0; i < 700; i++) {
@@ -141,7 +141,7 @@ class AIController {
   computePlan() {
     const g = this.g, c = this.c;
     const ammo = g.teams[c.team].ammo;
-    const has = id => !g.lockedWeapon ? ammo[id] > 0 : g.lockedWeapon === id;
+    const has = id => g.lockedWeapon ? g.lockedWeapon === id : c.monster ? MONSTER_WEAPONS.has(id) : ammo[id] > 0; // the monster only has its own weapons (unlimited)
     // enemies hidden in smoke can't be seen
     const enemies = g.chars.filter(o => o.alive && o.team !== c.team && !g.inSmoke(o.x, o.y));
     const friends = g.chars.filter(o => o.alive && o.team === c.team);
@@ -157,7 +157,7 @@ class AIController {
     }
 
     // Ballistic weapons: simulate the real flight for many angles and powers
-    for (const id of ['bazooka', 'grenade', 'nuke']) {
+    for (const id of ['bazooka', 'grenade', 'nuke', 'slimebazooka', 'poop']) {
       if (!has(id)) continue;
       const w = WEAPON[id];
       for (const facing of [-1, 1]) {
@@ -314,7 +314,7 @@ class AIController {
       const crate = g.crates.filter(k => !k.airborne && (k.type === 'wood' || k.type === 'steel' || k.type === 'alien' || k.type === 'supply') && Math.abs(k.x - c.x) < 450 && Math.abs(k.y - c.y) < 120)
         .sort((a, b) => Math.abs(a.x - c.x) - Math.abs(b.x - c.x))[0];
       best.walkDir = (crate ? crate.x : nearest.x) >= c.x ? 1 : -1;
-    } else if (best.score < 0 && this.walked && nearest && ammo.teleport > 0 &&
+    } else if (best.score < 0 && this.walked && nearest && has('teleport') &&
              Math.abs(nearest.x - c.x) > 700) {
       // Still nothing after walking and the enemy is far away: teleport closer (big maps)
       const spot = this.findTeleportSpot(nearest);
@@ -325,7 +325,7 @@ class AIController {
       best = { score: 0, weapon: 'skip', angle: null };
     }
     if (!best.weapon) {
-      best = { ...best, weapon: 'bazooka', angle: 45, facing: c.facing, power: 0.6 };
+      best = { ...best, weapon: c.monster ? 'slimebazooka' : 'bazooka', angle: 45, facing: c.facing, power: 0.6 };
     }
 
     // Human-like aiming error (the sniper scope helps a lot)

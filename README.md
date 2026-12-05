@@ -36,6 +36,17 @@ python3 -m http.server 8000
 
 You need at least two different teams to start. The menu remembers your setup.
 
+## Monster alien blob
+
+Click the 👾 button next to a player in the menu to turn them into a **monster alien blob** (human or CPU):
+
+* A huge wobbly green blob with three eyes and antennae – 80 px radius (8× a normal character) with **1000 health**
+* Knockback resistance 95%: blasts hardly push it, and it's far too heavy for the tornado, the magnet grenade or the vacuum robot
+* A swarm of hits in quick succession counts for less (it soaks up bursts), so lots of tiny fragments don't melt it
+* It can't drown: in the sea it wades and paddles along
+* It moves at 20% speed (a bit faster in water) and can barely jump; it can't use ladders, ropes or any tools
+* It only has four weapons, all unlimited: 🟢 Slime Bazooka, 💩 Stinky Poop, 👽 Alien Blaster and 🌀 Teleport
+
 ## Rules
 
 * Every match gets a randomly generated, fully destructible map with hills, caves, floating islands and sometimes a water channel. Characters spawn at random spots.
@@ -76,8 +87,8 @@ Weapons are grouped by how strong and how easy to get they are, and inside each 
 | Category | What belongs there | Families (in bar order) |
 |---|---|---|
 | **Basic** | Everyday weapons: always available or plentiful, simple to use | Bazooka, Grenade · Shotgun, MP5 · Baseball Bat, Boomerang · Dynamite, Mine |
-| **Rare** | Stronger or trickier weapons with a few uses each | Cluster Bomb, Drilling Rocket, Lava Boulder · Flashbang, Smoke, Gas (tactical grenades) · Desert Eagle, Sniper Rifle, Musket, Flamethrower · Claymore, Mine Mouse (traps) |
-| **Epic** | Big area damage, strikes from the sky and remote-controlled gadgets | Plasma Frag Grenade, Pirate Cannon, Magnet Grenade · Gatling Gun · Air Strike, Zeppelin Strike, Napalm Strike, Lava Anvil, Kamikaze Plane · Drone, Vacuum Robot, Robo Dozer, Frog Clone Bomb · Toxic Leaking Barrel, Tornado |
+| **Rare** | Stronger or trickier weapons with a few uses each | Stinky Poop, Cluster Bomb, Drilling Rocket, Lava Boulder · Flashbang, Smoke, Gas (tactical grenades) · Desert Eagle, Sniper Rifle, Musket, Flamethrower · Claymore, Mine Mouse (traps) |
+| **Epic** | Big area damage, strikes from the sky and remote-controlled gadgets | Plasma Frag Grenade, Slime Bazooka, Pirate Cannon, Magnet Grenade · Gatling Gun · Air Strike, Zeppelin Strike, Napalm Strike, Lava Anvil, Kamikaze Plane · Drone, Vacuum Robot, Robo Dozer, Frog Clone Bomb · Toxic Leaking Barrel, Tornado |
 | **Legendary** | Game changers, only from steel and alien crates | Armageddon Strike, Nuka Bomb, Tsar Bomb · Plasma Gatling, Alien Bomber Drone, Star Cannon, Alien Blaster |
 | **Tools & items** | Moving, digging, protection and support | Ninja Rope, Jetpack, Slingshot, Parachute, Teleport · Drill, Pickaxe · Concrete Block, Watchtower, Anti-Nuke Bunker, Hazmat Suit · Supply Call, Rest & Heal |
 
@@ -109,6 +120,8 @@ When a storm forms (between turns) the camera shows it first. Storm clouds stay 
 
 | Weapon | Category | What it does |
 |---|---|---|
+| 💩 Stinky Poop | Rare | A big irregular green mud ball, thrown much further than a grenade (charge it). It drops stinking lumps as it flies and splits into three pieces at the top of its arc; each lump and piece lands with a small toxic blast and a stink cloud, and the pieces burst into irradiated green clusters, each with its own stink cloud (the gas hurts at the end of your turn; a Hazmat suit protects) |
+| 🟢 Slime Bazooka | Epic | A slimy rocket (charge it, wind matters): big toxic blast (radius 75), 5 green clusters and a splash of toxic green mud that burns anyone standing in it |
 | ⚫ Musket | Rare | An old flintlock you charge like the cannon. It fires 9 small black lead pellets in a shotgun-like spread, each flying on its own arc (7 damage per pellet that hits). Pellets that land keep rolling along the ground for up to 4 s – downhill they pick up speed – and sting anyone they roll into (3 damage). Pellets burst crates and set off mines |
 | 🏴‍☠️ Pirate Cannon | Epic | A cannon on a wooden carriage fires a heavy iron ball (charge it like the bazooka). Huge blast where it lands (70 damage, radius 55), then the ball keeps rolling: a flat shot keeps most of its speed, a steep one hardly any, and slopes speed it up or slow it down. It runs over everyone in its way (up to 35 damage and a big shove, more the faster it rolls), smashes crates and sets off mines, bounces off walls and falls off edges, then crumbles when it stops |
 | 🧹 Vacuum Robot | Epic | A flying robot vacuum you steer with ←/→ for 10 s, with a loose hose hanging down. FIRE switches between **suck** (green nozzle): everything within 170 px of the nozzle is pulled in, harder the closer it is; mines and barrels get swallowed and characters get stuck to the nozzle and carried along, and **blow** (red nozzle): everything within 190 px of the nozzle is blown away and whatever it swallowed shoots back out. Any crate the robot or its nozzle touches is opened for you, just as if you'd walked into it. When time is up it lets everything go and pops (small blast) |

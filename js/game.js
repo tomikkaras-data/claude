@@ -47,6 +47,9 @@ class Game {
 
     settings.players.forEach((p, i) => {
       const ch = new Character(i, p.name, p.team, p.cpu, settings.health);
+      if (p.monster) { // monster alien blob
+        Object.assign(ch, { monster: true, r: MONSTER.r, hp: MONSTER.hp, maxHp: MONSTER.hp, shownHp: MONSTER.hp, weapon: 'slimebazooka' });
+      }
       this.chars.push(ch);
       if (!this.teams[p.team]) {
         const ammo = {};
@@ -117,9 +120,29 @@ class Game {
       if (!placed) { // extremely unlikely: drop from the sky
         c.x = rand(100, WORLD_W - 100); c.y = 20; c.placed = true; c.airborne = true;
       }
+      if (c.monster) this.placeMonster(c);
       c.facing = c.x < WORLD_W / 2 ? 1 : -1;
     }
   }
+
+  // The monster needs a spot where its whole huge body fits, resting on the ground (or floating in the water)
+  placeMonster(c) {
+    const t = this.terrain, R = RAD(c);
+    for (let attempt = 0; attempt < 400; attempt++) {
+      const x = rand(R + 20, WORLD_W - R - 20);
+      let y = R + 10;
+      while (y < WATER_Y && !t.collides(x, y + 4, R)) y += 4;
+      if (t.collides(x, y, R)) continue;
+      if (this.chars.some(o => o !== c && o.placed && dist(o.x, o.y, x, y) < R + 60)) continue;
+      c.x = x; c.y = Math.min(y, WATER_Y - R * 0.25); c.placed = true; c.airborne = true;
+      return;
+    }
+    c.x = rand(R + 20, WORLD_W - R - 20); c.y = WATER_Y - R * 0.25; c.airborne = true; // float in the sea
+  }
+
+  // The monster has unlimited use of its own few weapons and nothing else
+  hasAmmo(c, id) { return c.monster ? MONSTER_WEAPONS.has(id) : this.teams[c.team].ammo[id] > 0; }
+  useAmmo(c, id) { if (!c.monster) this.teams[c.team].ammo[id]--; }
 
   spawnMines() {
     const per = MINE_AMOUNTS[this.settings.mines];
@@ -236,7 +259,7 @@ class Game {
   }
 
   addGas(x, y, r, dmg, ownerTeam) {
-    const puffs = Array.from({ length: 20 }, () => {
+    const puffs = Array.from({ length: clamp(Math.round(r / 7), 5, 20) }, () => { // small clouds need fewer puffs
       const a = rand(0, Math.PI * 2), d = Math.sqrt(Math.random()) * r * 0.75;
       return { dx: Math.cos(a) * d, dy: Math.sin(a) * d, r: rand(r * 0.3, r * 0.5), ph: rand(0, 6) };
     });
@@ -337,7 +360,7 @@ class Game {
     }
     if (this.isBarrel(k)) return; // barrels can't be opened, only blown up
     for (const c of this.chars) {
-      if (c.alive && Math.abs(c.x - k.x) < CHAR_R + 10 && Math.abs(c.y - k.y) < CHAR_R + 10) {
+      if (c.alive && Math.abs(c.x - k.x) < RAD(c) + 10 && Math.abs(c.y - k.y) < RAD(c) + 10) {
         k.dead = true;
         this.openCrate(k, c);
         return;
@@ -475,7 +498,7 @@ class Game {
     if (this.state !== 'turn' && this.state !== 'banner') return;
     if (this.hasFired || this.charging || this.digging || this.lockedWeapon) return;
     const team = this.teams[this.active.team];
-    if (!(team.ammo[id] > 0) && !(id === 'suit' && this.active.ownsSuit)) return;
+    if (this.active.monster ? !MONSTER_WEAPONS.has(id) : !(team.ammo[id] > 0) && !(id === 'suit' && this.active.ownsSuit)) return;
     // picking anything else takes the jetpack off (controls go back to normal)
     if (this.jet && id !== 'jetpack') {
       this.jet = null;
@@ -490,24 +513,29 @@ class Game {
     if (c.onLadder) { // step sideways off the ladder
       const nx = c.x + dir * WALK_SPEED * 1.5;
       for (let up = 0; up <= 6; up++) { // can step up onto a ledge (e.g. the roof beside the hatch)
-        if (this.terrain.collides(nx, c.y - up)) continue;
+        if (this.terrain.collides(nx, c.y - up, RAD(c))) continue;
         c.x = nx; c.y -= up;
-        if (!this.ladderAt(c)) { c.onLadder = false; c.airborne = !this.terrain.collides(c.x, c.y + 1); }
+        if (!this.ladderAt(c)) { c.onLadder = false; c.airborne = !this.terrain.collides(c.x, c.y + 1, RAD(c)); }
         break;
       }
       return;
     }
-    if (c.airborne || !this.terrain.collides(c.x, c.y + 1)) return;
-    const nx = c.x + dir * WALK_SPEED;
+    if (c.swimming) { // the monster paddles along on the water
+      const nx = clamp(c.x + dir * WALK_SPEED * MONSTER.swim, RAD(c), WORLD_W - RAD(c));
+      for (let up = 0; up <= MAX_CLIMB * 2; up += 2) if (!this.terrain.collides(nx, c.y - up, RAD(c))) { c.x = nx; c.y -= up; break; }
+      return;
+    }
+    if (c.airborne || !this.terrain.collides(c.x, c.y + 1, RAD(c))) return;
+    const nx = c.x + dir * WALK_SPEED * (c.monster ? MONSTER.speed : 1);
     if (nx < 2 || nx > WORLD_W - 2) return;
     // on a watchtower roof the battlements stop you walking off (jump if you really want to)
-    for (const r of this.terrain.roofs) if (c.x >= r.x0 && c.x <= r.x1 && Math.abs(c.y - (r.y - CHAR_R - 1)) < 12 && (nx < r.x0 + CHAR_R || nx > r.x1 - CHAR_R)) return;
+    for (const r of this.terrain.roofs) if (c.x >= r.x0 && c.x <= r.x1 && Math.abs(c.y - (r.y - RAD(c) - 1)) < 12 && (nx < r.x0 + RAD(c) || nx > r.x1 - RAD(c))) return;
     for (let dy = 0; dy >= -MAX_CLIMB; dy--) {
-      if (!this.terrain.collides(nx, c.y + dy)) {
+      if (!this.terrain.collides(nx, c.y + dy, RAD(c))) {
         c.x = nx;
         c.y += dy;
         for (let k = 0; k < MAX_CLIMB; k++) { // follow the slope down
-          if (this.terrain.collides(c.x, c.y + 1)) break;
+          if (this.terrain.collides(c.x, c.y + 1, RAD(c))) break;
           c.y += 1;
         }
         return;
@@ -517,8 +545,9 @@ class Game {
 
   jump(c, back) {
     if (c.onLadder) { c.onLadder = false; c.x += c.facing * 3; }
-    else if (c.airborne || !this.terrain.collides(c.x, c.y + 1)) return;
+    else if (c.airborne || !this.terrain.collides(c.x, c.y + 1, RAD(c))) return;
     if (back) { c.vy = -6.2; c.vx = -c.facing * 0.9; } else { c.vy = -4.2; c.vx = c.facing * 2.4; }
+    if (c.monster) { c.vy *= 0.55; c.vx *= 0.3; } // a heavy blob barely gets off the ground
     c.airborne = true;
     Sound.play('jump');
   }
@@ -621,7 +650,7 @@ class Game {
     const w = WEAPON[c.weapon];
     const team = this.teams[c.team];
     if (this.lockedWeapon && this.lockedWeapon !== w.id) return;
-    if (!this.lockedWeapon && !(team.ammo[w.id] > 0)) return;
+    if (!this.lockedWeapon && !this.hasAmmo(c, w.id)) return;
     if (w.kind === 'target' || w.kind === 'rope' || w.kind === 'dig' || w.kind === 'jetpack' || w.kind === 'chute') return;
     if (w.kind === 'slingplane') { // kamikaze plane out of the slingshot
       const { dx, dy } = c.aimVector();
@@ -669,7 +698,7 @@ class Game {
     this.camManual = false;
     const mult = w.kind === 'skip' ? 1 : this.attackMultiplier(c);
     if (w.kind === 'smg') this.gunBurst = { w, left: w.burst, t: 0, mult }; // each "shot" is a 3-round burst
-    if (!this.lockedWeapon) team.ammo[w.id]--;
+    if (!this.lockedWeapon) this.useAmmo(c, w.id);
     this.shotsFired++;
     if (this.shotsFired < (w.shots || 1)) this.lockedWeapon = w.id;
     else { this.hasFired = true; this.lockedWeapon = null; }
@@ -686,6 +715,8 @@ class Game {
       if (w.id === 'smoke') p.smoke = true;
       if (w.id === 'flashbang') p.flash = true;
       if (w.id === 'gas') p.gas = true;
+      if (w.poop) Object.assign(p, { poop: true, clusterWeapon: 'poopclus', gasR: w.gasR, gasDmg: w.gasDmg * mult, childGasR: w.gasR * 0.7, childGasDmg: w.gasDmg * mult, toxicKind: true, scale: 1 });
+      if (w.mud) Object.assign(p, { mud: w.mud, clusterWeapon: 'greenlet', toxicKind: true });
       if (w.id === 'magnet') Object.assign(p, { magnet: true, throwerId: c.id, pullRadius: w.pullRadius, stickRadius: w.stickRadius, armTicks: w.armTicks, maxFuse: p.fuse, stuck: [] });
       this.projectiles.push(p);
       Sound.play(w.bounce ? 'throw' : 'launch');
@@ -760,7 +791,7 @@ class Game {
         const a = (k - (n - 1) / 2) * (w.boltSpread || 0) * Math.PI / 180;
         const dx = ax * Math.cos(a) - ay * Math.sin(a), dy = ax * Math.sin(a) + ay * Math.cos(a);
         this.projectiles.push({
-          weapon: 'blaster', blaster: true, x: c.x + dx * 14, y: c.y + dy * 14, vx: dx * w.speed, vy: dy * w.speed, life: w.life,
+          weapon: 'blaster', blaster: true, x: c.x + dx * (RAD(c) + 4), y: c.y + dy * (RAD(c) + 4), vx: dx * w.speed, vy: dy * w.speed, life: w.life,
           damage: w.damage * mult, radius: w.radius, bigDamage: w.bombletDamage * mult, hit: new Set(),
           dropEvery: w.dropEvery, dropFrags: w.dropFrags, fragDamage: w.fragDamage * mult, fragRadius: w.fragRadius,
           owner: c, ownerId: c.id, ownerTeam: c.team, age: 0, spin: 0, bounce: false, wind: false, cluster: 0, fuse: null,
@@ -858,7 +889,7 @@ class Game {
     this.effects.push({ type: 'swing', x: c.x, y: c.y, facing: c.facing, aim: c.aim, life: 14, max: 14 });
     let hit = false;
     for (const o of this.chars) {
-      if (!o.alive || o === c || dist(o.x, o.y, px, py) > CHAR_R + w.radius) continue;
+      if (!o.alive || o === c || dist(o.x, o.y, px, py) > RAD(o) + w.radius) continue;
       if (o.team === c.team && !this.friendlyFire) continue;
       hit = true;
       o.x += dx * 2; o.y -= 2; // lift off the ground so the hit carries
@@ -888,7 +919,7 @@ class Game {
       if (t.bunkers.length && (t.isBunker(x, y) || blocked(x, y))) break; // bunkers (doorways too) stop it
       for (const o of this.chars) {
         if (!o.alive || o === c || hitSet.has(o)) continue;
-        if (Math.abs(o.x - x) < CHAR_R + 2 && Math.abs(o.y - y) < CHAR_R + 2) {
+        if (Math.abs(o.x - x) < RAD(o) + 2 && Math.abs(o.y - y) < RAD(o) + 2) {
           hitSet.add(o);
           this.damageChar(o, Math.max(1, Math.round(w.damage * mult)), dx * 0.5, dy * 0.5 - 0.3, c.team, 'plasma');
           this.particles.push({ x: o.x, y: o.y, vx: rand(-1, 1), vy: rand(-1.5, 0), life: 14, max: 14, color: '#7dff5a', size: 2.5, grav: 0.05 });
@@ -1006,7 +1037,7 @@ class Game {
     const c = this.active;
     const w = WEAPON[c.weapon];
     const team = this.teams[c.team];
-    if (w.kind !== 'target' || !(team.ammo[w.id] > 0)) return;
+    if (w.kind !== 'target' || !this.hasAmmo(c, w.id)) return;
 
     if (w.id === 'supply') { // call in a parachute crate holding a specific epic or legendary weapon
       const spots = this.terrain.standSpots(clamp(x, 30, WORLD_W - 30));
@@ -1070,7 +1101,7 @@ class Game {
     }
 
     if (w.id === 'teleport') {
-      if (y >= WATER_Y - CHAR_R * 2 || this.terrain.collides(x, y) || x < CHAR_R || x > WORLD_W - CHAR_R) {
+      if (y >= WATER_Y - RAD(c) * 2 || this.terrain.collides(x, y, RAD(c)) || x < RAD(c) || x > WORLD_W - RAD(c)) {
         this.texts.push({ x, y: y - 20, text: "Can't teleport there", color: '#fff', life: 60 });
         return;
       }
@@ -1114,7 +1145,7 @@ class Game {
         Sound.play('drop');
       }
     }
-    team.ammo[w.id]--;
+    this.useAmmo(c, w.id);
     this.hasFired = true;
     this.camManual = false;
     this.hooks.onWeaponsChanged && this.hooks.onWeaponsChanged();
@@ -1125,7 +1156,7 @@ class Game {
     if (gy >= WATER_Y - 10) return false;
     const g = this.terrain.towerRect(x, gy);
     if (g.x0 < 4 || g.x1 > WORLD_W - 4 || g.y0 - TOWER.parapet < 20) return false;
-    return !this.chars.some(c => c.alive && c.x > g.x0 - CHAR_R && c.x < g.x1 + CHAR_R && c.y > g.y0 - TOWER.parapet - CHAR_R && c.y < g.y1 + CHAR_R);
+    return !this.chars.some(c => c.alive && c.x > g.x0 - RAD(c) && c.x < g.x1 + RAD(c) && c.y > g.y0 - TOWER.parapet - RAD(c) && c.y < g.y1 + RAD(c));
   }
 
   ladderAt(c) {
@@ -1139,7 +1170,7 @@ class Game {
     const b = this.terrain.bunkerRect(x, y);
     if (b.x0 < 4 || b.x1 > WORLD_W - 4 || b.y0 < 30 || b.y1 > WATER_Y + 20) return false;
     // anywhere at all, as long as nobody would end up inside the concrete
-    return !this.chars.some(c => c.alive && c.x > b.x0 - CHAR_R && c.x < b.x1 + CHAR_R && c.y > b.y0 - 16 - CHAR_R && c.y < b.y1 + CHAR_R);
+    return !this.chars.some(c => c.alive && c.x > b.x0 - RAD(c) && c.x < b.x1 + RAD(c) && c.y > b.y0 - 16 - RAD(c) && c.y < b.y1 + RAD(c));
   }
 
   // Inside a bunker's room, a blast from outside can't reach you
@@ -1156,7 +1187,7 @@ class Game {
       const u = dx * ca + dy * sa, v = -dx * sa + dy * ca;
       return Math.abs(u) <= L / 2 + padU && Math.abs(v) <= T / 2 + padV;
     };
-    if (this.chars.some(c => c.alive && inside(c.x, c.y, CHAR_R, CHAR_R))) return false;
+    if (this.chars.some(c => c.alive && inside(c.x, c.y, RAD(c), RAD(c)))) return false;
     const t = this.terrain, R = Math.ceil(L / 2 + T);
     for (let py = Math.max(0, Math.floor(y - R)); py <= Math.min(t.h - 1, y + R); py++) {
       for (let px = Math.max(0, Math.floor(x - R)); px <= Math.min(t.w - 1, x + R); px++) {
@@ -1256,7 +1287,7 @@ class Game {
     // standing against a wall on the rope: push off it with the arrow key pointing away
     if (this.ropeKickCd > 0) this.ropeKickCd--;
     const away = this.ropeSwing || 0;
-    if (away && !this.ropeKickCd && t.collides(c.x - away * 3, c.y)) {
+    if (away && !this.ropeKickCd && t.collides(c.x - away * 3, c.y, RAD(c))) {
       c.vx += away * 3.5;
       c.vy -= 0.8;
       this.ropeKickCd = 18;
@@ -1279,7 +1310,7 @@ class Game {
         const vr = c.vx * ux + c.vy * uy;
         if (vr > 0) { c.vx -= vr * ux; c.vy -= vr * uy; }
       }
-      if (t.collides(nx, ny)) {
+      if (t.collides(nx, ny, RAD(c))) {
         // bounce off the wall; pushing away from it with the arrows kicks off harder
         c.vx = -c.vx * 0.75;
         c.vy = -c.vy * 0.5;
@@ -1313,7 +1344,7 @@ class Game {
     c.shake = (c.shake || 0) + 1;
     if (w.dig === 'aim' && !c.airborne) {
       const nx = c.x + dx * 0.8, ny = c.y + dy * 0.8;
-      if (!this.terrain.collides(nx, ny)) { c.x = nx; c.y = ny; }
+      if (!this.terrain.collides(nx, ny, RAD(c))) { c.x = nx; c.y = ny; }
     }
     if (this.digLeft[w.id] % 7 !== 0) return;
 
@@ -1330,7 +1361,7 @@ class Game {
     // hit characters right in front of the tool (once per character per turn)
     for (const o of this.chars) {
       if (!o.alive || o === c || this.digHit.has(o.id)) continue;
-      if (dist(o.x, o.y, px + dx * 6, py + dy * 6) < CHAR_R + w.radius * 0.7) {
+      if (dist(o.x, o.y, px + dx * 6, py + dy * 6) < RAD(o) + w.radius * 0.7) {
         if (o.team === c.team && !this.friendlyFire) continue;
         this.digHit.add(o.id);
         this.damageChar(o, w.damage, dx * 3 + (dx === 0 ? c.facing * 2 : 0), -2.5, c.team);
@@ -1347,6 +1378,10 @@ class Game {
       const absorbed = Math.min(c.armor, Math.ceil(amount / 2));
       c.armor -= absorbed;
       amount -= absorbed;
+    }
+    if (c.monster) { // a swarm of hits in quick succession counts for less: the blob soaks up bursts
+      amount = Math.max(1, Math.round(amount / (1 + (c.burst || 0) / 100)));
+      c.burst = (c.burst || 0) + amount;
     }
     c.hp -= amount;
     return amount;
@@ -1370,11 +1405,11 @@ class Game {
     if (damage > 0) {
       for (const c of this.chars) {
         if (!c.alive) continue;
-        const d = dist(x, y, c.x, c.y);
-        if (d >= reach) continue;
+        const d = dist(x, y, c.x, c.y), reachC = radius + RAD(c);
+        if (d >= reachC) continue;
         if (c.team === ownerTeam && !this.friendlyFire) continue; // teammates (and yourself) are safe unless friendly fire is on
         if (this.sheltered(c, x, y)) continue;                    // safe inside a bunker
-        const f = 1 - d / reach;
+        const f = c.monster ? Math.max(0.15, 1 - Math.max(0, d - RAD(c) + CHAR_R) / reach) : 1 - d / reachC;
         const force = f * damage * 0.09 * knock;
         const ang = d < 1 ? -Math.PI / 2 : Math.atan2(c.y - y, c.x - x);
         if (c === this.active) this.releaseRope();
@@ -1430,8 +1465,9 @@ class Game {
       return;
     }
     amount = this.hurt(c, amount);
-    c.vx += kx;
-    c.vy += ky;
+    const kr = c.monster ? 1 - MONSTER.knockResist : 1; // the monster hardly budges
+    c.vx += kx * kr;
+    c.vy += ky * kr;
     c.airborne = true;
     this.texts.push({ x: c.x, y: c.y - 30, text: `-${amount}`, color: TEAMS[c.team].color, life: 80 });
     if (c.hp <= 0) this.kill(c, false);
@@ -1467,8 +1503,8 @@ class Game {
     if (c === this.active && c.alive && this.rope && this.rope.state === 'attached') {
       this.updateRopeChar(c);
     } else {
-      // ladders: hold on (no falling); a character dropping into a ladder grabs it
-      if (this.terrain.ladders.length) {
+      // ladders: hold on (no falling); a character dropping into a ladder grabs it (the monster is far too big)
+      if (this.terrain.ladders.length && !c.monster) {
         const lad = this.ladderAt(c);
         if (c.onLadder && (!lad || Math.hypot(c.vx, c.vy) > 2.5)) c.onLadder = false;
         else if (!c.onLadder && lad && c.airborne && c.vy > 0 && c.vy < 6 && Math.abs(c.vx) < 2.5 && c.alive) { c.onLadder = true; c.noFall = false; }
@@ -1487,7 +1523,7 @@ class Game {
       }
       // parachute: opens by itself when falling with it selected
       if (c.alive && !c.chute && c.airborne && c.vy > 3.5 && c.weapon === 'parachute' && !jet) this.openChute(c);
-      if (!c.airborne && !t.collides(c.x, c.y + 1)) c.airborne = true;
+      if (!c.airborne && !t.collides(c.x, c.y + 1, RAD(c))) c.airborne = true;
       if (c.airborne) {
         if (c.chute) {
           c.vy = Math.min(c.vy + GRAVITY * 0.35, 1.5);
@@ -1500,12 +1536,12 @@ class Game {
         const steps = Math.max(1, Math.ceil(Math.max(Math.abs(c.vx), Math.abs(c.vy)) / 2));
         for (let i = 0; i < steps; i++) {
           const nx = c.x + c.vx / steps;
-          if (t.collides(nx, c.y)) {
+          if (t.collides(nx, c.y, RAD(c))) {
             // try to slide up small bumps, otherwise bounce off the wall
-            if (!t.collides(nx, c.y - 3)) { c.x = nx; c.y -= 3; } else c.vx = -c.vx * 0.3;
+            if (!t.collides(nx, c.y - 3, RAD(c))) { c.x = nx; c.y -= 3; } else c.vx = -c.vx * 0.3;
           } else c.x = nx;
           const ny = c.y + c.vy / steps;
-          if (t.collides(c.x, ny)) {
+          if (t.collides(c.x, ny, RAD(c))) {
             if (c.vy > 0) {
               if (c.noFall) { /* teleport / slingshot landing: no fall damage */ }
               else if (c.alive && c.tornadoFlung && !c.chute) this.fallDamage(c, Math.max(c.vy, FALL_SAFE_SPEED + 1.5));
@@ -1521,12 +1557,22 @@ class Game {
       }
     }
     if (c.alive && c.wet > 0 && !c.airborne) this.slideWet(c);
-    if (c.y > WATER_Y + 6) {
+    if (c.monster && c.alive) { // the monster can swim: it floats with its top half out of the water
+      const floatY = WATER_Y - RAD(c) * 0.25;
+      c.swimming = c.y + RAD(c) * 0.6 > WATER_Y;          // in the sea (wading or floating): paddles along
+      if (c.y > floatY - 2) {
+        c.y += (floatY - c.y) * 0.12;
+        c.vy = Math.min(0, c.vy) * 0.5; c.vx *= 0.9; c.airborne = false; c.noFall = false;
+        if (this.tick % 25 === 0) this.particles.push({ x: c.x + rand(-RAD(c), RAD(c)), y: WATER_Y, vx: rand(-1, 1), vy: rand(-2, -0.5), life: 25, max: 25, color: this.theme.waterTop, size: 3, grav: 0.12 });
+      }
+    }
+    if (c.y > WATER_Y + 6 && !c.monster) {
       if (c.alive) {
         this.splash(c.x);
         this.kill(c, true);
       } else c.grave = false;
     }
+    if (c.burst) c.burst = c.burst > 0.5 ? c.burst * 0.985 : 0;
     c.shownHp += (Math.max(0, c.hp) - c.shownHp) * 0.15;
   }
 
@@ -1559,7 +1605,7 @@ class Game {
     else if (m.fuse == null) {
       for (const c of this.chars) {
         if (!c.alive || c.team === m.ownerTeam) continue;
-        if (m.claymore ? dist(c.x, c.y, m.x, m.y) < CHAR_R + 8 : dist(c.x, c.y, m.x, m.y) < MINE_TRIGGER) {
+        if (m.claymore ? dist(c.x, c.y, m.x, m.y) < RAD(c) + 8 : dist(c.x, c.y, m.x, m.y) < MINE_TRIGGER) {
           m.fuse = m.claymore ? 1 : MINE_FUSE; // a claymore goes off the moment it's touched
           if (!m.claymore) Sound.play('beep');
           break;
@@ -1610,6 +1656,7 @@ class Game {
         if (this.stepBomber(p)) this.projectiles.splice(i, 1);
         continue;
       }
+      if (p.poop) this.poopFlight(p);
       if (p.zeppelin) {
         if (this.stepZeppelin(p)) this.projectiles.splice(i, 1);
         continue;
@@ -1688,7 +1735,7 @@ class Game {
       // flying straight into a crate or a mine counts as a hit
       if (!r && !p.bounce && !p.walker && (this.crates.some(k => !k.dead && dist(k.x, k.y, p.x, p.y) < 11) ||
           this.mines.some(m => !m.dead && dist(m.x, m.y, p.x, p.y) < 7))) r = 'impact';
-      if (r === 'impact' && p.driller && !p.drilling && !this.chars.some(c => c.alive && dist(c.x, c.y, p.x, p.y) < CHAR_R + 4)) {
+      if (r === 'impact' && p.driller && !p.drilling && !this.chars.some(c => c.alive && dist(c.x, c.y, p.x, p.y) < RAD(c) + 4)) {
         // hit rock: keep boring in the direction it was flying
         const sp = Math.hypot(p.vx, p.vy) || 1;
         p.drilling = true;
@@ -1710,7 +1757,9 @@ class Game {
       if (p.gas) { this.addGas(p.x, p.y, p.radius, p.damage, p.ownerTeam); continue; }
       if (p.flash) { this.flashbang(p); continue; }       // flashbang: light only
       this.explode(p.x, p.y, p.radius, p.damage, p.ownerTeam, p.blastKnock || 1,
-        PLASMA_WEAPONS.has(p.weapon) ? 'plasma' : p.napalm ? 'fire' : undefined);
+        PLASMA_WEAPONS.has(p.weapon) ? 'plasma' : p.napalm ? 'fire' : p.toxicKind ? 'toxic' : undefined);
+      if (p.gasR) this.addGas(p.x, p.y - 4, p.gasR, p.gasDmg, p.ownerTeam);   // stink cloud
+      if (p.mud) for (let k = 0; k < p.mud; k++) this.toxic.push({ x: p.x + rand(-10, 10), y: p.y - 6, vx: rand(-2.6, 2.6), vy: rand(-4.5, -1), life: randInt(260, 380), dmg: 2, ownerTeam: p.ownerTeam });
       for (let k = 0; k < (p.frags || 0); k++) { // plasma frag grenade: big green frags that split again
         this.projectiles.push({
           weapon: 'plasmafrag', x: p.x, y: p.y - 6, vx: rand(-4.2, 4.2), vy: rand(-8.5, -4), wind: false, bounce: false, fuse: null,
@@ -1734,6 +1783,7 @@ class Game {
           // one more round of splitting if this projectile carries it
           cluster: p.nest ? p.nest.n : 0, clusterWeapon: p.nest && p.nest.weapon,
           bombletDamage: p.nest && p.nest.damage, bombletRadius: p.nest && p.nest.radius,
+          gasR: p.childGasR, gasDmg: p.childGasDmg, toxicKind: p.toxicKind,
         });
       }
     }
@@ -1752,7 +1802,7 @@ class Game {
         this.particles.push({ x: p.x, y: p.y, vx: rand(-1.5, 1.5) - p.vx, vy: rand(-2, 0), life: 18, max: 18, color: this.theme.burn, size: 2.5, grav: 0.15 });
       }
     }
-    for (const c of this.chars) if (c.alive && dist(c.x, c.y, p.x, p.y) < CHAR_R + 5) return 'impact';
+    for (const c of this.chars) if (c.alive && dist(c.x, c.y, p.x, p.y) < RAD(c) + 5) return 'impact';
     if (this.terrain.isHard(p.x + p.vx * 6, p.y + p.vy * 6)) return 'impact'; // can't drill through buildings
     // broke out of the rock into open air: blow up right away
     if (p.drillTicks - p.drillLeft > 8) {
@@ -1816,7 +1866,7 @@ class Game {
     for (const c of this.chars) {
       if (!c.alive || (c === p.owner && p.age < 45)) continue;
       const d = dist(c.x, c.y, p.x, p.y);
-      if (d > p.r + CHAR_R) continue;
+      if (d > p.r + RAD(c)) continue;
       if (c.team === p.ownerTeam && !this.friendlyFire) continue;
       const ux = d > 1 ? (c.x - p.x) / d : 0;
       this.damageChar(c, Math.max(1, Math.round(p.damage)), ux * 1.2, -0.9, p.ownerTeam, 'plasma');
@@ -1870,7 +1920,7 @@ class Game {
       p.x += p.vx / 2;
       p.y += p.vy / 2;
       if (p.age > 6 && this.terrain.isSolid(p.x, p.y)) return 'impact';
-      if (p.age > 8 && this.chars.some(c => c.alive && dist(c.x, c.y, p.x, p.y) < CHAR_R + p.r)) return 'impact';
+      if (p.age > 8 && this.chars.some(c => c.alive && dist(c.x, c.y, p.x, p.y) < RAD(c) + p.r)) return 'impact';
       if (this.crates.some(k => !k.dead && dist(k.x, k.y, p.x, p.y) < 9 + p.r)) return 'impact';
       if (this.mines.some(m => !m.dead && dist(m.x, m.y, p.x, p.y) < 5 + p.r)) return 'impact';
     }
@@ -1949,7 +1999,7 @@ class Game {
     }
     // shove characters out of the way; set off mines, smash crates
     for (const c of this.chars) {
-      if (!c.alive || c === own || dist(c.x, c.y, p.x, p.y) > R + CHAR_R) continue;
+      if (!c.alive || c === own || dist(c.x, c.y, p.x, p.y) > R + RAD(c)) continue;
       c.vx += (c.x >= p.x ? 1 : -1) * 2.2; c.vy -= 1.5; c.airborne = true;
     }
     for (const m of this.mines) if (!m.dead && dist(m.x, m.y, p.x, p.y) < R + 5) this.triggerMine(m);
@@ -1958,6 +2008,26 @@ class Game {
     if (p.y > WATER_Y) return 'water';
     if (p.x < -60 || p.x > WORLD_W + 60) return 'gone';
     return null;
+  }
+
+  // Stinky poop in flight: sheds stinking bits, splits in three at the top of its arc, trails green fumes
+  poopFlight(p) {
+    p.dropT = (p.dropT || 0) + 1;
+    if (p.dropT % 2 === 0) this.particles.push({ x: p.x + rand(-4, 4), y: p.y + rand(-4, 4), vx: rand(-0.4, 0.4), vy: rand(-0.6, 0), life: 34, max: 34, color: 'rgba(150,200,60,0.5)', size: rand(3, 6), grav: -0.02 });
+    if (p.dropT % 9 === 0) { // a lump falls off
+      this.projectiles.push({ weapon: 'poopbit', x: p.x, y: p.y + 4, vx: p.vx * 0.3 + rand(-0.6, 0.6), vy: Math.max(0, p.vy) + 0.5, wind: false, bounce: false, fuse: null,
+        radius: 12, damage: 4, gasR: 22, gasDmg: p.gasDmg * 0.5, toxicKind: true, cluster: 0, ownerId: -1, ownerTeam: p.ownerTeam, age: 20, spin: rand(0, 6) });
+    }
+    if (!p.child && !p.split && p.vy > 0) { // the top of the arc: it breaks into three pieces
+      p.split = true;
+      for (const dvx of [-1.3, 1.3]) {
+        this.projectiles.push({ ...p, x: p.x, y: p.y, vx: p.vx + dvx, vy: p.vy - 0.5, child: true, scale: 0.65, cluster: Math.ceil(p.cluster / 2),
+          damage: p.damage * 0.7, radius: p.radius * 0.8, gasR: p.gasR * 0.8, ownerId: -1, age: 20 });
+      }
+      p.scale = 0.75; p.cluster = Math.ceil(p.cluster / 2);
+      this.burst(p.x, p.y, '#7cb342', 10);
+      Sound.play('splash', 0.4);
+    }
   }
 
   // Kamikaze plane: flies like a thrown stone; every impact drops dynamites. Shallow hits bounce it on
@@ -1973,7 +2043,7 @@ class Game {
     for (let i = 0; i < steps; i++) {
       const px = p.x, py = p.y;
       p.x += p.vx / steps; p.y += p.vy / steps;
-      const victim = this.chars.find(c => c.alive && !(c === p.owner && p.age < 20) && dist(c.x, c.y, p.x, p.y) < CHAR_R + 6);
+      const victim = this.chars.find(c => c.alive && !(c === p.owner && p.age < 20) && dist(c.x, c.y, p.x, p.y) < RAD(c) + 6);
       if (!t.isSolid(p.x, p.y) && !victim) continue;
       // impact
       p.impacts++;
@@ -2035,7 +2105,7 @@ class Game {
   placeLeakBarrel(c, w) {
     const dir = c.facing, t = this.terrain;
     let x = c.x + dir * 20;
-    if (t.collides(x, c.y - 4)) x = c.x;                        // no room in front: right where you stand
+    if (t.collides(x, c.y - 4, RAD(c))) x = c.x;                        // no room in front: right where you stand
     const y = this.groundBelow(x, c.y - 12) - 12;               // barrel centre, standing on the ground
     this.waterfalls.push({ x, y, dir, t: 0, dur: w.flow, dmg: w.damage, ownerTeam: c.team, vy: 0 });
     Sound.play('drop'); Sound.play('splash', 0.5);
@@ -2102,7 +2172,7 @@ class Game {
     if (this.tick % 20 === 0 && this.toxic.length) {
       for (const c of this.chars) {
         if (!c.alive) continue;
-        const d = this.toxic.find(d => Math.abs(d.x - c.x) < CHAR_R + 2 && Math.abs(d.y - c.y) < CHAR_R + 3);
+        const d = this.toxic.find(d => Math.abs(d.x - c.x) < RAD(c) + 2 && Math.abs(d.y - c.y) < RAD(c) + 3);
         if (d) this.damageChar(c, d.dmg, 0, 0, -1, 'toxic');
       }
     }
@@ -2166,7 +2236,7 @@ class Game {
     }
     // what's around the nozzle
     const objs = [];
-    for (const c of this.chars) if (c.alive && c !== own && !c.inTornado && !(c.onMagnet && c.onMagnet !== p) && !(t.bunkers.length && t.shelterAt(c.x, c.y))) objs.push({ o: c, kind: 'char' });
+    for (const c of this.chars) if (c.alive && c !== own && !c.monster && !c.inTornado && !(c.onMagnet && c.onMagnet !== p) && !(t.bunkers.length && t.shelterAt(c.x, c.y))) objs.push({ o: c, kind: 'char' });
     for (const k of this.crates) if (!k.dead && !k.inVacuum && !k.inTornado && !k.onMagnet) objs.push({ o: k, kind: 'crate' });
     for (const m of this.mines) if (!m.dead && !m.inVacuum && !m.inTornado && !m.onMagnet) objs.push({ o: m, kind: 'mine' });
     if (p.mode === 'in') {
@@ -2176,7 +2246,7 @@ class Game {
         if (o.onMagnet === p) continue;
         const dx = nz.x - o.x, dy = nz.y - o.y, d = Math.hypot(dx, dy) || 0.01;
         if (d > R) continue;
-        if (d < (e.kind === 'char' ? CHAR_R + 6 : 12)) {
+        if (d < (e.kind === 'char' ? RAD(o) + 6 : 12)) {
           if (e.kind === 'char') { o.onMagnet = p; o.noFall = true; if (o === this.active) this.releaseRope(); p.stuck.push(o); Sound.play('hook'); }
           else if (!(e.kind === 'crate' && !this.isBarrel(o) && own && own.alive)) { o.inVacuum = p; o.chute = false; p.stored.push({ o, kind: e.kind }); Sound.play('pickup'); }
           continue;
@@ -2203,7 +2273,7 @@ class Game {
       for (const c of p.stuck) {
         if (!c.alive || c.onMagnet !== p) continue;
         // hang under the nozzle, or beside / above it when the nozzle is dragging on the ground
-        const spots = [[nz.x, nz.y + CHAR_R + 3], [nz.x - CHAR_R - 3, nz.y], [nz.x + CHAR_R + 3, nz.y], [nz.x, nz.y - CHAR_R - 3], [p.x, p.y + CHAR_R + 10]];
+        const spots = [[nz.x, nz.y + RAD(c) + 3], [nz.x - RAD(c) - 3, nz.y], [nz.x + RAD(c) + 3, nz.y], [nz.x, nz.y - RAD(c) - 3], [p.x, p.y + RAD(c) + 10]];
         const spot = spots.find(([x, y]) => !t.collides(x, y));
         if (spot) {
           const mx = c.x + (spot[0] - c.x) * 0.45, my = c.y + (spot[1] - c.y) * 0.45;
@@ -2280,7 +2350,7 @@ class Game {
       for (let i = 0; i < steps; i++) {
         const px = p.x, py = p.y;
         p.x += p.vx / steps; p.y += p.vy / steps;
-        const victim = p.phase === 'fly' && this.chars.find(c => c.alive && (c !== p.owner || p.age > 20) && dist(c.x, c.y, p.x, p.y) < CHAR_R + r);
+        const victim = p.phase === 'fly' && this.chars.find(c => c.alive && (c !== p.owner || p.age > 20) && dist(c.x, c.y, p.x, p.y) < RAD(c) + r);
         const ground = t.isSolid(p.x, p.y + r) || t.isSolid(p.x + Math.sign(p.vx) * r, p.y);
         if (!victim && !ground) continue;
         if (p.phase === 'fly') {
@@ -2316,7 +2386,7 @@ class Game {
     const speed = p.phase === 'roll' ? Math.abs(p.v) : Math.hypot(p.vx, p.vy);
     if (p.phase !== 'fly' && speed > 0.4) {
       for (const c of this.chars) {
-        if (!c.alive || dist(c.x, c.y, p.x, p.y) > CHAR_R + r + 1) continue;
+        if (!c.alive || dist(c.x, c.y, p.x, p.y) > RAD(c) + r + 1) continue;
         if ((p.hits.get(c) || -99) > p.age - 30) continue;
         p.hits.set(c, p.age);
         const dir = Math.sign(p.phase === 'roll' ? p.v : p.vx) || 1;
@@ -2347,7 +2417,7 @@ class Game {
         const px = p.x, py = p.y;
         p.x += p.vx / steps; p.y += p.vy / steps;
         if (t.bunkers.length && t.isBunker(p.x, p.y)) return 'gone';
-        const victim = p.phase === 'fly' && this.chars.find(c => c.alive && !p.hits.has(c) && (c !== p.owner || p.age > 12) && dist(c.x, c.y, p.x, p.y) < CHAR_R + r);
+        const victim = p.phase === 'fly' && this.chars.find(c => c.alive && !p.hits.has(c) && (c !== p.owner || p.age > 12) && dist(c.x, c.y, p.x, p.y) < RAD(c) + r);
         if (victim) {
           p.hits.add(victim);
           this.damageChar(victim, Math.max(1, Math.round(p.damage)), p.vx * 0.25, -1.2, p.ownerTeam);
@@ -2383,7 +2453,7 @@ class Game {
       if (p.phase === 'roll' && !t.isSolid(p.x, p.y + r + 2) && !t.isSolid(p.x, p.y + r + 5)) { p.phase = 'fall'; p.vx = p.v; p.vy = 0; }
       // a rolling pellet still stings whoever it runs into
       if (Math.abs(p.v) > 0.5) for (const c of this.chars) {
-        if (!c.alive || p.hits.has(c) || dist(c.x, c.y, p.x, p.y) > CHAR_R + r) continue;
+        if (!c.alive || p.hits.has(c) || dist(c.x, c.y, p.x, p.y) > RAD(c) + r) continue;
         p.hits.add(c);
         this.damageChar(c, Math.max(1, Math.round(p.rollDamage)), Math.sign(p.v) * 1.2, -1, p.ownerTeam);
         p.v *= 0.5;
@@ -2573,7 +2643,7 @@ class Game {
       if (this.terrain.isSolid(p.x, p.y)) this.terrain.carve(p.x, p.y, 6);
       for (const c of this.chars) {
         if (!c.alive || p.hit.has(c) || (c === p.owner && p.age < 6)) continue;
-        if (dist(c.x, c.y, p.x, p.y) > CHAR_R + 5) continue;
+        if (dist(c.x, c.y, p.x, p.y) > RAD(c) + 5) continue;
         p.hit.add(c);
         this.damageChar(c, Math.max(1, Math.round(p.damage)), p.vx * 0.25, -1.5, p.ownerTeam, 'plasma');
         this.spawnFire(c.x, c.y, 4, p.ownerTeam, 2);
@@ -2634,7 +2704,7 @@ class Game {
       p.y += p.vy / steps;
       if (p.cool > 0) continue;
       const hitRock = this.terrain.isSolid(p.x, p.y + 6) || this.terrain.isSolid(p.x + Math.sign(p.vx) * 6, p.y);
-      const hitChar = this.chars.some(c => c.alive && (c !== p.owner || p.age > 15) && dist(c.x, c.y, p.x, p.y) < CHAR_R + 7);
+      const hitChar = this.chars.some(c => c.alive && (c !== p.owner || p.age > 15) && dist(c.x, c.y, p.x, p.y) < RAD(c) + 7);
       const hitThing = this.crates.some(k => !k.dead && dist(k.x, k.y, p.x, p.y) < 15) || this.mines.some(m => !m.dead && dist(m.x, m.y, p.x, p.y) < 10);
       if (hitRock || hitChar || hitThing) {
         this.explode(p.x, p.y, p.radius, p.damage, p.ownerTeam, p.blastKnock, 'fire');
@@ -2673,8 +2743,8 @@ class Game {
       for (const c of this.chars) {
         if (!c.alive || p.hit.has(c)) continue;
         const d = dist(c.x, c.y, p.x, p.y);
-        if (c === p.owner) { if (p.age > 40 && d < CHAR_R + 6) { this.texts.push({ x: c.x, y: c.y - 40, text: 'Caught!', color: '#fff', life: 50 }); return 'caught'; } continue; }
-        if (d > CHAR_R + p.radius * 0.6) continue;
+        if (c === p.owner) { if (p.age > 40 && d < RAD(c) + 6) { this.texts.push({ x: c.x, y: c.y - 40, text: 'Caught!', color: '#fff', life: 50 }); return 'caught'; } continue; }
+        if (d > RAD(c) + p.radius * 0.6) continue;
         if (c.team === p.ownerTeam && !this.friendlyFire) continue;
         p.hit.add(c);
         const sp = Math.hypot(p.vx, p.vy) || 1;
@@ -2699,7 +2769,7 @@ class Game {
     const steps = Math.max(1, Math.ceil(p.vy / 2));
     for (let i = 0; i < steps; i++) {
       p.y += p.vy / steps;
-      if (this.chars.some(c => c.alive && dist(c.x, c.y, p.x, p.y) < CHAR_R + 12)) return 'impact';
+      if (this.chars.some(c => c.alive && dist(c.x, c.y, p.x, p.y) < RAD(c) + 12)) return 'impact';
       if (t.isHard(p.x, p.y + 10)) return 'impact'; // landed on a building
       const rock = t.isSolid(p.x, p.y + 9) || t.isSolid(p.x - 8, p.y + 9) || t.isSolid(p.x + 8, p.y + 9);
       if (rock && !p.melting) { p.melting = true; p.vy = 2.4; Sound.play('dig'); }
@@ -2780,16 +2850,17 @@ class Game {
     }
 
     // pull in whatever is close to the funnel
-    const inside = o => Math.abs(o.x - p.x) < p.r * 0.6 + CHAR_R && p.y - o.y > -15 && p.y - o.y < H;
+    const inside = o => Math.abs(o.x - p.x) < p.r * 0.6 + RAD(o) && p.y - o.y > -15 && p.y - o.y < H;
     for (const c of this.chars) {
       if (!c.alive || c.inTornado || (p.recent.get(c) || 0) > p.age) continue;
       if (c === p.owner && p.age < 60) continue;
+      if (c.monster) continue; // far too heavy to be picked up
       if (this.terrain.bunkers.length && this.terrain.shelterAt(c.x, c.y)) continue;
       if (c.team === p.ownerTeam && !this.friendlyFire) continue;
       if (!inside(c)) continue;
       if (c === this.active) { this.releaseRope(); this.jet = null; }
       c.inTornado = true; c.chute = false; c.tornadoFlung = false;
-      p.caught.push({ o: c, ang: rand(0, Math.PI * 2), h: Math.max(0, p.y - c.y - CHAR_R) });
+      p.caught.push({ o: c, ang: rand(0, Math.PI * 2), h: Math.max(0, p.y - c.y - RAD(c)) });
     }
     for (const m of this.mines) {
       if (m.dead || m.inTornado || (p.recent.get(m) || 0) > p.age || !inside(m)) continue;
@@ -2810,7 +2881,7 @@ class Game {
       e.ang += 0.28;
       const rr = p.r * (0.3 + 0.6 * Math.min(1, e.h / H));
       o.x = p.x + Math.cos(e.ang) * rr;
-      o.y = p.y - e.h - (e.kind === 'crate' ? 9 : e.kind === 'mine' ? 4 : CHAR_R);
+      o.y = p.y - e.h - (e.kind === 'crate' ? 9 : e.kind === 'mine' ? 4 : RAD(o));
       o.vx = 0; o.vy = 0; o.airborne = true;
       if (e.h >= H) this.flingFromTornado(p, e, true);
     }
@@ -2886,7 +2957,7 @@ class Game {
       if (this.terrain.isSolid(p.x, p.y)) return 'impact';
       for (const c of this.chars) {
         if (!c.alive || (c === p.owner && p.age < 25)) continue;
-        if (dist(c.x, c.y, p.x, p.y) < CHAR_R + 5) return 'impact';
+        if (dist(c.x, c.y, p.x, p.y) < RAD(c) + 5) return 'impact';
       }
     }
     if (p.y > WATER_Y) return 'water';
@@ -2932,7 +3003,7 @@ class Game {
   // Is this character out in the open under the storm (no roof over it)?
   underStorm(s, c) {
     if (!c.alive || Math.abs(c.x - s.x) > s.w / 2 || c.y < s.y) return false;
-    for (let y = s.y + 30; y < c.y - CHAR_R - 2; y += 4) if (this.terrain.isSolid(c.x, y)) return false;
+    for (let y = s.y + 30; y < c.y - RAD(c) - 2; y += 4) if (this.terrain.isSolid(c.x, y)) return false;
     return true;
   }
 
@@ -2999,9 +3070,9 @@ class Game {
     const t = this.terrain;
     const dropAt = dir => {
       const nx = c.x + dir * 2;
-      if (t.collides(nx, c.y)) return -1;
+      if (t.collides(nx, c.y, RAD(c))) return -1;
       let d = 0;
-      while (d < 8 && !t.collides(nx, c.y + d + 1)) d++;
+      while (d < 8 && !t.collides(nx, c.y + d + 1, RAD(c))) d++;
       return d;
     };
     const l = dropAt(-1), r = dropAt(1);
@@ -3011,10 +3082,10 @@ class Game {
     c.slideDir = dir;
     if (drop >= 8) { c.airborne = true; c.vx = dir * c.slideV; c.slideV = 0; return; } // slid off an edge
     const nx = c.x + dir * c.slideV;
-    if (t.collides(nx, c.y)) { c.slideV = 0; return; }
+    if (t.collides(nx, c.y, RAD(c))) { c.slideV = 0; return; }
     c.x = nx;
-    for (let k = 0; k < 10 && !t.collides(c.x, c.y + 1); k++) c.y++;
-    if (this.tick % 6 === 0) this.particles.push({ x: c.x, y: c.y + CHAR_R, vx: -dir * rand(0.3, 1), vy: rand(-1, 0), life: 14, max: 14, color: '#8ec5ff', size: 2, grav: 0.1 });
+    for (let k = 0; k < 10 && !t.collides(c.x, c.y + 1, RAD(c)); k++) c.y++;
+    if (this.tick % 6 === 0) this.particles.push({ x: c.x, y: c.y + RAD(c), vx: -dir * rand(0.3, 1), vy: rand(-1, 0), life: 14, max: 14, color: '#8ec5ff', size: 2, grav: 0.1 });
   }
 
   drawStorms(ctx) {
@@ -3057,7 +3128,7 @@ class Game {
       if (p.age % 14 === 0) Sound.play('zap');
       const t = this.terrain, R = p.pullRadius, S = p.stickRadius;
       const objs = [];
-      for (const c of this.chars) if (c.alive && !c.inTornado && c.id !== p.throwerId && !(this.terrain.bunkers.length && this.terrain.shelterAt(c.x, c.y))) objs.push({ o: c, size: CHAR_R + 7, kind: 'char' });
+      for (const c of this.chars) if (c.alive && !c.monster && !c.inTornado && c.id !== p.throwerId && !(this.terrain.bunkers.length && this.terrain.shelterAt(c.x, c.y))) objs.push({ o: c, size: CHAR_R + 7, kind: 'char' });
       for (const k of this.crates) if (!k.dead && !k.inTornado) objs.push({ o: k, size: 16, kind: 'crate' });
       for (const m of this.mines) if (!m.dead && !m.inTornado) objs.push({ o: m, size: 11, kind: 'mine' });
       for (const e of objs) {
@@ -3179,7 +3250,7 @@ class Game {
     }
     if (!p.baby) {
       for (const c of this.chars) {
-        if (c.alive && c.team !== p.ownerTeam && dist(c.x, c.y, p.x, p.y) < CHAR_R + foot + 2) return 'impact';
+        if (c.alive && c.team !== p.ownerTeam && dist(c.x, c.y, p.x, p.y) < RAD(c) + foot + 2) return 'impact';
       }
     }
     if (p.y > WATER_Y) return 'water';
@@ -3228,7 +3299,7 @@ class Game {
     if (this.tick % 10 !== 0 || !this.fires.length) return;
     for (const c of this.chars) {
       if (!c.alive) continue;
-      const f = this.fires.find(f => (f.jet ? dist(f.x, f.y, c.x, c.y) < CHAR_R + 5 : dist(f.x, f.y, c.x, c.y + CHAR_R - 4) < 13) &&
+      const f = this.fires.find(f => (f.jet ? dist(f.x, f.y, c.x, c.y) < RAD(c) + 5 : dist(f.x, f.y, c.x, c.y + RAD(c) - 4) < 13) &&
         (c.team !== f.ownerTeam || this.friendlyFire));
       if (!f || c.suit) continue;
       if (f.jet) { // the flamethrower stream pushes a little
@@ -3263,7 +3334,7 @@ class Game {
       this.particles.push({ x: b.x0 + rand(0, bw), y: b.roof + rand(0, bh), vx: rand(-0.8, 0.8), vy: rand(-0.8, 0.2), life: randInt(40, 90), max: 90, color: 'rgba(200,195,185,0.55)', size: rand(4, 8), grav: -0.005 });
     }
     // anything standing on or in it now drops
-    for (const c of this.chars) if (c.alive && c.x > b.x0 - CHAR_R && c.x < b.x1 + CHAR_R && c.y < b.base + CHAR_R) c.airborne = true;
+    for (const c of this.chars) if (c.alive && c.x > b.x0 - RAD(c) && c.x < b.x1 + RAD(c) && c.y < b.base + RAD(c)) c.airborne = true;
     for (const k of this.crates) if (k.x > b.x0 - 10 && k.x < b.x1 + 10) k.airborne = true;
     for (const m of this.mines) if (m.x > b.x0 - 6 && m.x < b.x1 + 6) m.airborne = true;
     this.texts.push({ x: (b.x0 + b.x1) / 2, y: b.roof - 20, text: 'Collapse!', color: '#ddd', life: 70 });
@@ -3289,7 +3360,7 @@ class Game {
       }
       if (!r.hit && r.vy > 2) {
         for (const c of this.chars) {
-          if (c.alive && Math.abs(c.x - (r.x + r.w / 2)) < CHAR_R + r.w / 2 && Math.abs(c.y - (r.y + r.h / 2)) < CHAR_R + r.h / 2) {
+          if (c.alive && Math.abs(c.x - (r.x + r.w / 2)) < RAD(c) + r.w / 2 && Math.abs(c.y - (r.y + r.h / 2)) < RAD(c) + r.h / 2) {
             r.hit = true;
             this.damageChar(c, 4, r.vx * 0.4, -1, -1);
             if (!c.dazed) this.daze(c);
@@ -3300,7 +3371,7 @@ class Game {
       if (r.y > WATER_Y) { r.done = true; continue; }
       if (landed || --r.life <= 0) {
         r.done = true;
-        const blocked = this.chars.some(c => c.alive && Math.abs(c.x - (r.x + r.w / 2)) < CHAR_R + r.w / 2 + 1 && Math.abs(c.y - (r.y + r.h / 2)) < CHAR_R + r.h / 2 + 1);
+        const blocked = this.chars.some(c => c.alive && Math.abs(c.x - (r.x + r.w / 2)) < RAD(c) + r.w / 2 + 1 && Math.abs(c.y - (r.y + r.h / 2)) < RAD(c) + r.h / 2 + 1);
         if (!blocked) t.stampBlock(r.x, r.y, r.w, r.h, r.color);
         else for (let i = 0; i < 4; i++) this.particles.push({ x: r.x + r.w / 2, y: r.y, vx: rand(-1, 1), vy: rand(-1.5, 0), life: 20, max: 20, color: r.color, size: 2.5, grav: 0.15 });
       }
@@ -3332,6 +3403,7 @@ class Game {
 
   update() {
     this.tick++;
+    if (this.active && this.active.monster && !MONSTER_WEAPONS.has(this.active.weapon)) this.active.weapon = 'slimebazooka';
     this.updateRope();
     for (const c of this.chars) this.updateChar(c);
     this.updateProjectiles();
@@ -3587,7 +3659,7 @@ class Game {
     if (lad && !(up && down)) { // on a ladder ↑/↓ climb instead of aiming
       c.onLadder = true; c.airborne = false; c.vx = 0; c.vy = 0;
       const ny = c.y + (up ? -1.7 : 1.7);
-      if (ny >= lad.y0 && ny <= lad.y1 && !this.terrain.collides(lad.cx, ny)) { c.y = ny; c.x += (lad.cx - c.x) * 0.3; }
+      if (ny >= lad.y0 && ny <= lad.y1 && !this.terrain.collides(lad.cx, ny, RAD(c))) { c.y = ny; c.x += (lad.cx - c.x) * 0.3; }
       else if (down && ny > lad.y1) c.onLadder = false;
       this.camManual = false;
       return;
@@ -4044,7 +4116,7 @@ class Game {
     if (!c || !c.alive || this.state !== 'turn' || this.hasFired || c.airborne || !this.isSling(WEAPON[c.weapon])) return;
     if (!(this.teams[c.team].ammo[c.weapon] > 0)) return;
     const plane = WEAPON[c.weapon].kind === 'slingplane';
-    const base = { x: c.x, y: c.y + CHAR_R };
+    const base = { x: c.x, y: c.y + RAD(c) };
     const tipL = { x: c.x - 11, y: c.y - 20 }, tipR = { x: c.x + 11, y: c.y - 20 };
     const so = this.slingOffset || { x: 0, y: 0 };
     const pouch = { x: c.x + so.x, y: c.y + so.y - 2 };
@@ -4090,7 +4162,7 @@ class Game {
     }
     for (const c of this.chars) {
       if (!c.alive || !this.visibleChar(c)) continue;
-      const s = this.worldToScreen(c.x, c.y - CHAR_R);
+      const s = this.worldToScreen(c.x, c.y - RAD(c));
       if (s.x < -60 || s.x > this.viewW + 60 || s.y < -60 || s.y > this.viewH + 80) continue;
       const team = TEAMS[c.team];
       const y = s.y - 12;
@@ -4304,6 +4376,8 @@ class Game {
       else if (w.kind === 'sling') hint = `Drag your character back like a catapult (or aim and hold ${press}) and let go · you fly the opposite way, no fall damage`;
       else if (w.kind === 'dozer') hint = `${press} sends the robo dozer the way you face · steer it with ${lr} · ${press} again blows it up`;
       else if (w.kind === 'vacuum') hint = `${press} launches the vacuum robot · steer it with ${lr} for ${Math.round(w.life / TICK_RATE)} s · ${press} switches between sucking and blowing`;
+      else if (w.id === 'poop') hint = `Hold ${press} to charge · it flies really far, drops stinking lumps and splits in three · stink gas and irradiated clusters where it lands`;
+      else if (w.id === 'slimebazooka') hint = `Hold ${press} to charge · a big slimy blast, 5 green clusters and a splash of toxic mud`;
       else if (w.kind === 'musket') hint = `Hold ${press} to charge the musket · ${w.pellets} black pellets fly in a spread on an arc, then keep rolling along the ground`;
       else if (w.kind === 'cannon') hint = `Hold ${press} to charge the cannon · huge blast where the ball lands, then it rolls on (a flat shot and a downhill slope make it roll fast)`;
       else if (w.id === 'zeppelin') hint = `${this.isTouch ? 'Tap' : 'Click'} the target · a zeppelin drifts over it and drops ${w.bombs} bombs in a row`;
@@ -4390,6 +4464,47 @@ class Game {
     ctx.globalAlpha = 1;
   }
 
+  // The monster alien blob: a wobbly translucent green body, three eyes, a toothy grin and glowing antennae
+  drawMonster(ctx, c, team) {
+    const R = RAD(c), t = this.tick * 0.05;
+    ctx.beginPath();
+    for (let k = 0; k <= 48; k++) {
+      const a = k / 48 * Math.PI * 2;
+      let r = R * (1 + 0.045 * Math.sin(3 * a + t) + 0.03 * Math.sin(5 * a - t * 1.3));
+      if (Math.sin(a) > 0.55 && !c.airborne && !c.swimming) r *= 0.94;   // squashed a little where it sits
+      const x = Math.cos(a) * r, y = Math.sin(a) * r * 0.92;
+      if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    }
+    const g = ctx.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R);
+    g.addColorStop(0, 'rgba(160,255,140,0.95)'); g.addColorStop(0.6, 'rgba(70,200,80,0.92)'); g.addColorStop(1, 'rgba(25,110,45,0.95)');
+    ctx.fillStyle = g; ctx.fill();
+    ctx.lineWidth = 5; ctx.strokeStyle = team.color; ctx.stroke();       // team colour outline
+    ctx.lineWidth = 2; ctx.strokeStyle = '#0b3d1a'; ctx.stroke();
+    // little bubbles floating inside
+    ctx.fillStyle = 'rgba(220,255,200,0.35)';
+    for (let k = 0; k < 6; k++) { const a = k * 1.9 + t * 0.3; ctx.beginPath(); ctx.arc(Math.cos(a) * R * 0.55, Math.sin(a * 1.3) * R * 0.45, 4 + (k % 3) * 2, 0, Math.PI * 2); ctx.fill(); }
+    // antennae
+    for (const s of [-1, 1]) {
+      const bx = s * R * 0.35, by = -R * 0.82, tx = s * R * 0.55 + Math.sin(t + s) * 6, ty = -R * 1.22;
+      ctx.strokeStyle = '#1e7b34'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(bx, by); ctx.quadraticCurveTo(s * R * 0.3, -R * 1.1, tx, ty); ctx.stroke();
+      ctx.fillStyle = '#d8f5a2'; ctx.beginPath(); ctx.arc(tx, ty, 7, 0, Math.PI * 2); ctx.fill();
+    }
+    // three eyes looking where it aims
+    const { dx, dy } = c.aimVector();
+    const blink = (this.tick + c.blink) % 220 < 7;
+    for (const [ex, ey, er] of [[-R * 0.32, -R * 0.3, R * 0.17], [R * 0.08, -R * 0.42, R * 0.21], [R * 0.42, -R * 0.24, R * 0.15]]) {
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.ellipse(ex, ey, er, blink ? er * 0.15 : er, 0, 0, Math.PI * 2); ctx.fill();
+      if (!blink) { ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(ex + dx * er * 0.45, ey + dy * er * 0.45, er * 0.45, 0, Math.PI * 2); ctx.fill(); }
+    }
+    // toothy grin
+    ctx.fillStyle = '#0b3d1a';
+    ctx.beginPath(); ctx.moveTo(-R * 0.45, R * 0.12); ctx.quadraticCurveTo(0, R * 0.62, R * 0.45, R * 0.12); ctx.quadraticCurveTo(0, R * 0.32, -R * 0.45, R * 0.12); ctx.fill();
+    ctx.fillStyle = '#f8f9fa';
+    for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.moveTo(k * R * 0.13 - 5, R * 0.2 + Math.abs(k) * -3); ctx.lineTo(k * R * 0.13, R * 0.3 + Math.abs(k) * -3); ctx.lineTo(k * R * 0.13 + 5, R * 0.2 + Math.abs(k) * -3); ctx.fill(); }
+  }
+
   drawChar(ctx, c) {
     const team = TEAMS[c.team];
     const bob = !c.airborne && c === this.active && this.state === 'turn' ? Math.sin(this.tick * 0.15) * 0.6 : 0;
@@ -4397,6 +4512,7 @@ class Game {
     const shake = c === this.active && this.digging ? rand(-1, 1) : 0;
     const so = c === this.active && this.slingOffset && WEAPON[c.weapon].kind === 'sling' ? this.slingOffset : null; // only the slingshot pulls you back
     ctx.translate(c.x + shake + (so ? so.x : 0), c.y + bob + (so ? so.y : 0));
+    if (c.monster) { this.drawMonster(ctx, c, team); ctx.restore(); return; }
     if (c.chute) { // parachute canopy
       ctx.strokeStyle = 'rgba(30,30,30,0.6)';
       ctx.lineWidth = 1;
@@ -4757,7 +4873,7 @@ class Game {
       return;
     }
     const { dx, dy } = c.aimVector();
-    const cx = c.x + dx * 48, cy = c.y + dy * 48;
+    const cx = c.x + dx * (RAD(c) + 38), cy = c.y + dy * (RAD(c) + 38);
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -4918,6 +5034,35 @@ class Game {
         ctx.beginPath(); ctx.arc(0, 0, 6.5, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = 'rgba(220,255,200,0.9)';
         ctx.beginPath(); ctx.arc(-2, -2, 2.4, 0, Math.PI * 2); ctx.fill();
+        break;
+      case 'poop': {
+        const s = p.scale || 1;
+        ctx.rotate(p.spin * 0.6);
+        ctx.fillStyle = '#556b2f';                                 // lumpy mud ball
+        for (const [ox, oy, rr] of [[0, 0, 9], [-6, -3, 6], [5, -5, 6], [6, 4, 5], [-4, 6, 5], [1, -8, 4]]) { ctx.beginPath(); ctx.arc(ox * s, oy * s, rr * s, 0, Math.PI * 2); ctx.fill(); }
+        ctx.fillStyle = '#7cb342';
+        for (const [ox, oy, rr] of [[-3, -3, 3], [4, 2, 2.5], [-1, 4, 2]]) { ctx.beginPath(); ctx.arc(ox * s, oy * s, rr * s, 0, Math.PI * 2); ctx.fill(); }
+        ctx.fillStyle = 'rgba(200,255,120,0.6)'; ctx.beginPath(); ctx.arc(-4 * s, -5 * s, 2 * s, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'poopbit':
+        ctx.fillStyle = '#556b2f';
+        ctx.beginPath(); ctx.arc(0, 0, 3.5, 0, Math.PI * 2); ctx.arc(2.5, -1.5, 2.5, 0, Math.PI * 2); ctx.fill();
+        break;
+      case 'poopclus':
+        ctx.fillStyle = 'rgba(190,255,60,0.35)';
+        ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#a9e34b';
+        ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#f4fce3'; ctx.fillRect(-1, -1.5, 2, 2);
+        break;
+      case 'slimebazooka':
+        ctx.rotate(Math.atan2(p.vy, p.vx));
+        ctx.fillStyle = '#2b8a3e';
+        ctx.fillRect(-9, -3.5, 15, 7);
+        ctx.fillStyle = '#69db7c';
+        ctx.beginPath(); ctx.moveTo(6, -3.5); ctx.lineTo(12, 0); ctx.lineTo(6, 3.5); ctx.fill();
+        ctx.fillStyle = 'rgba(120,230,80,0.8)'; ctx.beginPath(); ctx.arc(-4, 4, 2, 0, Math.PI * 2); ctx.arc(1, 4.5, 1.5, 0, Math.PI * 2); ctx.fill();
         break;
       case 'greenlet':
         ctx.fillStyle = '#4ae04a';

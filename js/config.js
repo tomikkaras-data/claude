@@ -9,6 +9,10 @@ let WATER_Y = WORLD_H - 46;          // anything below this line drowns
 const TICK_RATE = 60;                // fixed simulation steps per second
 const GRAVITY = 0.22;                // px / tick^2
 const CHAR_R = 10;
+// Monster alien blob (a per-player option): huge, tough, slow, swims, only a few weapons
+const MONSTER = { r: 80, hp: 1000, knockResist: 0.95, speed: 0.2, swim: 0.5, weapons: ['slimebazooka', 'poop', 'blaster', 'teleport'] };
+const MONSTER_WEAPONS = new Set(MONSTER.weapons);
+const RAD = c => c.r || CHAR_R;       // a character's body radius
 const TOWER = { w: 84, h: 260, wall: 10, leg: 10, room: 50, slab: 10, hatch: 11, door: 38, parapet: 16 }; // watchtower size (px)
 const BUNKER = { w: 220, h: 100, wall: 18, roof: 34, floor: 14, door: 36 }; // anti-nuke shelter size (px)                   // character body radius
 const MAX_POWER_SPEED = 15;          // launch speed at full power (px / tick)
@@ -83,6 +87,10 @@ const WEAPONS = [
   { id: 'mine',      name: 'Mine',         icon: '💥', key: '6', group: 'basic', fam: 'placed', kind: 'mine', radius: 40, damage: 45, ammo: 3 },
 
   // --- Rare weapons: stronger or trickier, a few uses each ---------
+  { id: 'poop',      name: 'Stinky Poop', icon: '💩', group: 'rare', fam: 'launch', kind: 'projectile', charge: true, wind: true, speedMult: 1.6,
+    radius: 30, damage: 20, blastKnock: 1, ammo: 2, poop: true, cluster: 6, bombletDamage: 10, bombletRadius: 16, gasR: 45, gasDmg: 8,
+    subLabel: 'Irradiated clusters', subNote: '6 green clusters after it lands (3 from each split piece), each with a stink cloud',
+    note: 'thrown really far · drops stinking bits as it flies, splits in three at the top of its arc · small blast, then irradiated clusters and stink gas' },
   { id: 'cluster',   name: 'Cluster Bomb', icon: '🎆', key: '3', group: 'rare', fam: 'launch', kind: 'projectile', charge: true, bounce: true, fuse: 180, fuseSelect: true, radius: 40, damage: 50, blastKnock: 1.5, ammo: 3,
     cluster: 6, bombletDamage: 34, bombletRadius: 30, subLabel: 'Bomblets', subNote: '6 bomblets after the main blast' },
   { id: 'drillrocket', name: 'Drilling Rocket', icon: '🪛', key: 'V', group: 'rare', fam: 'launch', kind: 'projectile', charge: true, wind: true, driller: true, drillTicks: 180, drillHole: 24, radius: 64, damage: 50, blastKnock: 1.4, ammo: 2,
@@ -114,6 +122,10 @@ const WEAPONS = [
   { id: 'cannon',    name: 'Pirate Cannon', icon: '🏴‍☠️', group: 'epic', fam: 'launch', kind: 'cannon', charge: true, radius: 55, damage: 70, blastKnock: 1.7,
     ammo: 1, crate: 1, bombletDamage: 35, bombletRadius: 9, subLabel: 'Rolling ball', subNote: 'damage = the most a fast-rolling ball does to anyone it runs over',
     note: 'a heavy iron ball: huge blast where it lands, then it keeps rolling (faster after a flat shot and downhill)' },
+  { id: 'slimebazooka', name: 'Slime Bazooka', icon: '🟢', group: 'epic', fam: 'launch', kind: 'projectile', charge: true, wind: true,
+    radius: 75, damage: 55, blastKnock: 1.5, cluster: 5, bombletDamage: 14, bombletRadius: 20, mud: 45, ammo: 1, crate: 1,
+    subLabel: 'Green clusters', subNote: '5 green clusters after the blast',
+    note: 'a big slimy blast, 5 green clusters and a splash of toxic green mud that burns anyone standing in it' },
   { id: 'magnet',    name: 'Magnet Grenade', icon: '🧲', group: 'epic', fam: 'launch', kind: 'projectile', charge: true, bounce: true, fuse: 240,
     radius: 40, damage: 40, blastKnock: 1.2, pullRadius: 100, stickRadius: 50, armTicks: 0, ammo: 1, crate: 1,
     note: 'heavy grenade · pulls everything except the thrower within 100 px from the moment it leaves the hand (stronger the closer) · within 50 px things stick to it · implodes after 4 s · radius/damage = the implosion blast' },

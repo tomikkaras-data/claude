@@ -42,6 +42,14 @@ class Terrain {
 
   // Does a character-sized circle centred at (x, y) overlap solid ground?
   collides(x, y, r = CHAR_R) {
+    if (r > 14) { // big bodies (the monster): check rings of points so thin ground can't slip between them
+      if (this.isSolid(x, y)) return true;
+      for (const rr of [r, r * 0.6]) {
+        const n = Math.ceil(Math.PI * 2 * rr / 7);
+        for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; if (this.isSolid(x + Math.cos(a) * rr, y + Math.sin(a) * rr)) return true; }
+      }
+      return false;
+    }
     const d = r * 0.7;
     return this.isSolid(x, y) ||
       this.isSolid(x, y + r) || this.isSolid(x, y - r) ||
