@@ -40,8 +40,8 @@ You need at least two different teams to start. The menu remembers your setup.
 
 | Arsenal | Starting weapons | Crates |
 |---|---|---|
-| **Survival** | Only the Boomerang, Baseball Bat and Desert Eagle (unlimited) plus the basic tools: Ninja Rope, Parachute ×3, Drill, Pickaxe and Rest & Heal ×2 | All kinds – crates are how you get anything else |
-| **Basic** | Every basic weapon, unlimited, plus the basic tools | Only wooden crates (health, power-ups, armor) |
+| **Survival** | Only the Boomerang, Baseball Bat and Desert Eagle (unlimited) plus the basic tools: Ninja Rope, Parachute ×3, Drill, Pickaxe and Rest & Heal ×2, and also the Slingshot ×2 and 2 Supply Calls | All kinds – crates are how you get anything else |
+| **Basic** | Every basic weapon plus the Slime Bazooka and Plasma Frag Grenade, all unlimited, plus the basic tools | Only wooden crates (health, power-ups, armor) |
 | **Normal** | Basic weapons unlimited, every rare weapon ×2, every epic weapon ×1, all tools; no legendary weapons | No alien crates, and nothing legendary comes out of crates or Supply Calls |
 | **Standard** | The usual amounts: at least one of every weapon (Weapon settings can change them) | All kinds |
 | **Unlimited** | Everything, unlimited | All kinds |
@@ -193,7 +193,7 @@ When a storm forms (between turns) the camera shows it first. Storm clouds stay 
 
 Several human players share one keyboard (hot-seat).
 
-**Ninja Rope:** aim and press `Space` to shoot the rope. Swinging into a wall bounces you off it, and pressing the arrow pointing away from a wall you're touching kicks you off it hard. It sticks to any ground within reach. Swing with `←` `→`, climb up or down with `↑` `↓`, and let go with `Space` or `Enter`. You get 6 rope shots per turn, and using the rope doesn't use up your attack, so you can swing into position and then fire.
+**Ninja Rope:** aim and press `Space` to shoot the rope. Once the rope is pulled tight it holds you on a circle round the point it's stuck to: `←` `→` pump the swing hard enough to loop right over the top, and hitting a wall bounces you straight back at the same speed instead of stopping you. Pressing the arrow pointing away from a wall you're touching kicks you off it hard. It sticks to any ground within reach. Swing with `←` `→`, climb up or down with `↑` `↓`, and let go with `Space` or `Enter`. You get 6 rope shots per turn, and using the rope doesn't use up your attack, so you can swing into position and then fire.
 
 ## Phones and tablets
 

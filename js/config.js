@@ -232,14 +232,15 @@ const ARSENALS = {
 // The basic tool set every limited arsenal starts with, and the Survival starting weapons
 const BASIC_TOOLS = new Set(['rope', 'parachute', 'drill', 'pickaxe', 'skip']);
 const SURVIVAL_WEAPONS = new Set(['boomerang', 'bat', 'deagle']);
+const BASIC_EXTRA = new Set(['slimebazooka', 'plasmagrenade']); // the green bazooka and green grenade are basic-arsenal weapons too
 // Starting ammo a preset arsenal sets for a weapon (null = use the normal amounts / Weapon settings)
 function presetAmmo(w, arsenal) {
   const d = WEAPON_DEFAULTS[w.id].ammo;
   const tool = w.group === 'tool';
   switch (arsenal) {
     case 'unlimited': return Infinity;
-    case 'survival': return SURVIVAL_WEAPONS.has(w.id) ? Infinity : w.id === 'skip' ? 2 : BASIC_TOOLS.has(w.id) ? d : 0; // only 2 rests, or matches could last forever
-    case 'basic': return w.group === 'basic' ? Infinity : BASIC_TOOLS.has(w.id) ? d : 0;
+    case 'survival': return SURVIVAL_WEAPONS.has(w.id) ? Infinity : w.id === 'skip' ? 2 : w.id === 'supply' ? 2 : w.id === 'sling' ? d : BASIC_TOOLS.has(w.id) ? d : 0; // only 2 rests, or matches could last forever
+    case 'basic': return w.group === 'basic' || BASIC_EXTRA.has(w.id) ? Infinity : BASIC_TOOLS.has(w.id) ? d : 0;
     case 'normal': return w.group === 'basic' ? Infinity : w.group === 'rare' ? 2 : w.group === 'epic' ? 1 : tool ? d : 0;
     default: return null;
   }

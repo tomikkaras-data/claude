@@ -1307,27 +1307,41 @@ class Game {
     }
     c.airborne = true;
     c.vy += GRAVITY;
-    c.vx += (this.ropeSwing || 0) * 0.09;
-    c.vx *= 0.996;
-    c.vy *= 0.996;
+    // ←/→ pump the swing along the circle (hard enough to go right round the anchor)
+    const sw = this.ropeSwing || 0;
+    {
+      const dx = c.x - r.ax, dy = c.y - r.ay, d = Math.hypot(dx, dy) || 1;
+      const tx = -dy / d, ty = dx / d;                                  // tangent of the circle
+      if (sw) {
+        let s = Math.sign(tx) * sw;                                     // push the way the key points…
+        if (Math.abs(tx) < 0.35) s = Math.sign(c.vx * tx + c.vy * ty) || sw; // …or, beside the anchor, keep the swing going
+        c.vx += tx * s * 0.22; c.vy += ty * s * 0.22;
+      }
+    }
+    c.vx *= 0.9993;
+    c.vy *= 0.9993;
+    const sp = Math.hypot(c.vx, c.vy);
+    if (sp > 13) { c.vx *= 13 / sp; c.vy *= 13 / sp; }
     if (this.ropeReel) r.len = clamp(r.len + this.ropeReel * 2.5, 16, ROPE_MAX);
     const steps = Math.max(1, Math.ceil(Math.hypot(c.vx, c.vy) / 2));
     for (let i = 0; i < steps; i++) {
       let nx = c.x + c.vx / steps, ny = c.y + c.vy / steps;
-      const dx = nx - r.ax, dy = ny - r.ay, d = Math.hypot(dx, dy);
-      if (d > r.len) {
+      const dx = nx - r.ax, dy = ny - r.ay, d = Math.hypot(dx, dy) || 1;
+      if (d >= r.len) r.taut = true;
+      if (r.taut) {
+        // once it's pulled tight the rope acts like a rod: you stay on the circle and can loop over the top
         nx = r.ax + dx / d * r.len;
         ny = r.ay + dy / d * r.len;
-        const ux = dx / d, uy = dy / d;
-        const vr = c.vx * ux + c.vy * uy;
-        if (vr > 0) { c.vx -= vr * ux; c.vy -= vr * uy; }
+        const ux = dx / d, uy = dy / d, vr = c.vx * ux + c.vy * uy;
+        c.vx -= vr * ux; c.vy -= vr * uy;
       }
       if (t.collides(nx, ny, RAD(c))) {
-        // bounce off the wall; pushing away from it with the arrows kicks off harder
-        c.vx = -c.vx * 0.75;
-        c.vy = -c.vy * 0.5;
-        const push = this.ropeSwing || 0;
-        if (push && Math.sign(push) === Math.sign(c.vx || push)) c.vx += push * 3;
+        // hit something: bounce straight back along the circle at the same speed
+        const ux = (c.x - r.ax) / (Math.hypot(c.x - r.ax, c.y - r.ay) || 1), uy = (c.y - r.ay) / (Math.hypot(c.x - r.ax, c.y - r.ay) || 1);
+        const tx = -uy, ty = ux, vt = c.vx * tx + c.vy * ty;
+        if (r.taut) { c.vx = -vt * tx; c.vy = -vt * ty; }
+        else { c.vx = -c.vx; c.vy = -c.vy * 0.8; }
+        if (Math.abs(vt) > 1.5 && this.tick % 4 === 0) Sound.play('thud');
         break;
       }
       c.x = nx;

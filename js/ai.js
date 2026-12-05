@@ -320,6 +320,11 @@ class AIController {
       const spot = this.findTeleportSpot(nearest);
       if (spot) best = { score: 0, weapon: 'teleport', angle: null, target: spot };
     }
+    // nothing worth shooting at (Survival games often start like this): call in a supply crate right next to us
+    if (!g.lockedWeapon && best.score < 30 && this.walked && has('supply')) {
+      const x = clamp(c.x + rand(-40, 40), 40, WORLD_W - 40);
+      best = { score: 0, weapon: 'supply', angle: null, target: { x, y: c.y } };
+    }
     // hurt and nothing worth shooting at: rest and heal instead
     if (!g.lockedWeapon && best.score < 30 && this.walked && c.hp < c.maxHp * 0.4 && has('skip')) {
       best = { score: 0, weapon: 'skip', angle: null };
