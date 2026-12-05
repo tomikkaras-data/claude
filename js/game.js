@@ -150,6 +150,27 @@ class Game {
     return w ? w.id : this.hasAmmo(c, 'skip') ? 'skip' : 'bazooka';
   }
 
+  // A dead monster falls apart into a heap of green toxic mass, like the end of an Alien Blaster bolt
+  monsterMelt(c) {
+    const R = RAD(c);
+    this.explode(c.x, c.y, R * 0.75, 25, -1, 1, 'plasma');
+    for (let k = 0; k < 40; k++) {
+      const a = rand(0, Math.PI * 2), sp = rand(1, 5);
+      this.fires.push({ x: c.x + Math.cos(a) * R * 0.5, y: c.y + Math.sin(a) * R * 0.5, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1.5,
+        life: randInt(220, 360), airborne: true, ownerTeam: -1, dmg: 2, toxic: k % 2 === 0, seed: Math.random() * 10 });
+    }
+    for (let k = 0; k < 90; k++) {
+      this.toxic.push({ x: c.x + rand(-R * 0.7, R * 0.7), y: c.y + rand(-R * 0.5, R * 0.4), vx: rand(-2.5, 2.5), vy: rand(-3, 0.5), life: randInt(300, 480), dmg: 2, ownerTeam: -1 });
+    }
+    for (let k = 0; k < 70; k++) {
+      const a = rand(0, Math.PI * 2), sp = rand(1, 6);
+      this.particles.push({ x: c.x + Math.cos(a) * R * 0.6, y: c.y + Math.sin(a) * R * 0.6, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1, life: randInt(30, 70), max: 70, color: Math.random() < 0.5 ? '#7dff5a' : '#2f9e44', size: rand(3, 7), grav: 0.08 });
+    }
+    this.addGas(c.x, c.y, R * 0.9, 10, -1);
+    this.texts.push({ x: c.x, y: c.y - R - 10, text: '☣ The monster melts!', color: '#8ce99a', life: 120 });
+    Sound.play('explosion', 1.4); Sound.play('splash');
+  }
+
   // The monster has unlimited use of its own few weapons and nothing else
   hasAmmo(c, id) { return c.monster ? MONSTER_WEAPONS.has(id) : this.teams[c.team].ammo[id] > 0; }
   useAmmo(c, id) { if (!c.monster) this.teams[c.team].ammo[id]--; }
@@ -1503,7 +1524,8 @@ class Game {
     if (!c.alive) return;
     c.alive = false;
     c.hp = 0;
-    c.grave = !drowned;
+    c.grave = !drowned && !c.monster;
+    if (c.monster) this.monsterMelt(c);
     this.texts.push({ x: c.x, y: c.y - 46, text: drowned ? (this.theme.lava ? `${c.name} fell into the lava!` : `${c.name} drowned!`) : `${c.name} is out!`, color: '#fff', life: 110 });
     if (!drowned) {
       this.burst(c.x, c.y, TEAMS[c.team].color, 25);

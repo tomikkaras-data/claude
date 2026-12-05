@@ -10,7 +10,7 @@ const TICK_RATE = 60;                // fixed simulation steps per second
 const GRAVITY = 0.22;                // px / tick^2
 const CHAR_R = 10;
 // Monster alien blob (a per-player option): huge, tough, slow, swims, only a few weapons
-const MONSTER = { r: 80, hp: 1000, knockResist: 0.95, speed: 0.2, swim: 0.5, weapons: ['slimebazooka', 'poop', 'blaster', 'teleport'] };
+const MONSTER = { r: 80, hp: 1000, knockResist: 0.475, speed: 0.2, swim: 0.5, weapons: ['slimebazooka', 'poop', 'blaster', 'teleport'] };
 const MONSTER_WEAPONS = new Set(MONSTER.weapons);
 const RAD = c => c.r || CHAR_R;       // a character's body radius
 const TOWER = { w: 84, h: 260, wall: 10, leg: 10, room: 50, slab: 10, hatch: 11, door: 38, parapet: 16 }; // watchtower size (px)
@@ -115,10 +115,6 @@ const WEAPONS = [
     note: 'walks for 6.5 s; from 1.5 s on it lays a mine every 0.5 s; then bursts into 35 pellets' },
 
   // --- Epic weapons: big area damage, strikes from the sky and remote-controlled gadgets 
-  { id: 'plasmagrenade', name: 'Plasma Frag Grenade', icon: '🧪', key: 'Z', group: 'epic', fam: 'launch', kind: 'projectile', charge: true, bounce: true, fuse: 180, fuseSelect: true,
-    radius: 40, damage: 40, blastKnock: 1.3, ammo: 2, frags: 10, fragClusters: 5, clusterDamage: 12, clusterRadius: 18,
-    microClusters: 3, microDamage: 7, microRadius: 13,
-    bombletDamage: 22, bombletRadius: 28, subLabel: 'Plasma frags', subNote: '10 frags → 5 green clusters each → 3 tiny ones each' },
   { id: 'cannon',    name: 'Pirate Cannon', icon: '🏴‍☠️', group: 'epic', fam: 'launch', kind: 'cannon', charge: true, radius: 55, damage: 70, blastKnock: 1.7,
     ammo: 1, crate: 1, bombletDamage: 35, bombletRadius: 9, subLabel: 'Rolling ball', subNote: 'damage = the most a fast-rolling ball does to anyone it runs over',
     note: 'a heavy iron ball: huge blast where it lands, then it keeps rolling (faster after a flat shot and downhill)' },
@@ -148,7 +144,7 @@ const WEAPONS = [
     bombletDamage: 30, bombletRadius: 35, subLabel: 'Mini dynamites', subNote: '3 dropped when it stops',
     note: 'drive it with ←/→ for 8 s · digs a big tunnel · FIRE stops it early' },
   { id: 'frog',      name: 'Frog Clone Bomb', icon: '🐸', group: 'epic', fam: 'robot', kind: 'walker', fuse: 300, radius: 75, damage: 80, blastKnock: 1.4, ammo: 1, crate: 2,
-    babies: 5, bombletDamage: 25, bombletRadius: 32, subLabel: 'Frog clones', subNote: '5 clones hop around and go off after 1–3 s' },
+    babies: 10, bombletDamage: 25, bombletRadius: 32, subLabel: 'Frog clones', subNote: '10 clones hop around and go off after 1–3 s' },
   { id: 'leakbarrel', name: 'Toxic Leaking Barrel', icon: '🛢️', group: 'epic', fam: 'nature', kind: 'leak', flow: 600, damage: 2, ammo: 1, crate: 1,
     note: 'set down right next to you · toxic sludge pours out of it, away from you, for 10 s · damage every 1/3 s to anyone standing in it (a Hazmat suit protects) · a blast nearby bursts it' },
   { id: 'tornado',   name: 'Tornado',      icon: '🌪️', key: 'Q', group: 'epic', fam: 'nature', kind: 'tornado', radius: 60, damage: 10, life: 480, speed: 1.1, ammo: 1,
@@ -161,6 +157,10 @@ const WEAPONS = [
   { id: 'nuke',      name: 'Nuka Bomb',    icon: '☢️', group: 'legendary', fam: 'bomb', kind: 'projectile', charge: true, wind: true, radius: 125, damage: 75, ammo: 1, crate: 1 },
   { id: 'tsar',      name: 'Tsar Bomb',    icon: '💀', group: 'legendary', fam: 'bomb', kind: 'projectile', charge: true, wind: true, radius: 250, damage: 75, blastKnock: 1.3, ammo: 1, crate: 1,
     note: 'like the Nuka Bomb with twice the blast radius' },
+  { id: 'plasmagrenade', name: 'Plasma Frag Grenade', icon: '🧪', key: 'Z', group: 'legendary', fam: 'alien', kind: 'projectile', charge: true, bounce: true, fuse: 180, fuseSelect: true,
+    radius: 40, damage: 40, blastKnock: 1.3, ammo: 1, crate: 1, alien: true, frags: 10, fragClusters: 5, clusterDamage: 12, clusterRadius: 18,
+    microClusters: 3, microDamage: 7, microRadius: 13,
+    bombletDamage: 22, bombletRadius: 28, subLabel: 'Plasma frags', subNote: '10 frags → 5 green clusters each → 3 tiny ones each' },
   { id: 'plasmagatling', name: 'Plasma Gatling', icon: '🔋', group: 'legendary', fam: 'alien', kind: 'burst', laser: true, bullets: 100, spread: 1.5, damage: 1, radius: 3,
     ammo: 1, crate: 1, alien: true, note: 'per laser · 100 green lasers that cross the whole map, burning thin tunnels through rock and hitting everyone in the way · radius = tunnel width · only bunkers stop them' },
   { id: 'aliendrone', name: 'Alien Bomber Drone', icon: '🛰️', group: 'legendary', fam: 'alien', kind: 'drone', flightSelect: true, bomber: true, speed: 3.2, ctrlTicks: 300,
@@ -192,7 +192,7 @@ const WEAPONS = [
     note: 'build a tall indestructible tower on the ground below where you click · climb its ladder with ↑/↓ · a small shelter room under the roof · shoot from the roof behind the battlements' },
   { id: 'suit',      name: 'Hazmat Suit',  icon: '🦺', group: 'tool', fam: 'protect', kind: 'suit', tool: true, ammo: 1,
     note: 'blocks toxic, plasma and fire damage while worn · you only see through the mask' },
-  { id: 'supply',    name: 'Supply Call',  icon: '📻', group: 'tool', fam: 'support', kind: 'target', tool: true, ammo: 0, crate: 1,
+  { id: 'supply',    name: 'Supply Call',  icon: '📻', group: 'tool', fam: 'support', kind: 'target', tool: true, ammo: 2, crate: 1,
     note: 'found in steel crates · click a spot and a parachute crate with a specific epic or legendary weapon lands there' },
   { id: 'skip',      name: 'Rest & Heal',  icon: '🩹', key: 'K', group: 'tool', fam: 'support', kind: 'skip', heal: 50, ammo: Infinity,
     note: 'ends your turn · +50 health and 20% less damage for 3 rounds' },
@@ -232,16 +232,17 @@ const ARSENALS = {
 // The basic tool set every limited arsenal starts with, and the Survival starting weapons
 const BASIC_TOOLS = new Set(['rope', 'parachute', 'drill', 'pickaxe', 'skip']);
 const SURVIVAL_WEAPONS = new Set(['boomerang', 'bat', 'deagle']);
-const BASIC_EXTRA = new Set(['slimebazooka', 'plasmagrenade']); // the green bazooka and green grenade are basic-arsenal weapons too
+const SURVIVAL_TOOLS = new Set([...BASIC_TOOLS, 'sling', 'supply']);
 // Starting ammo a preset arsenal sets for a weapon (null = use the normal amounts / Weapon settings)
 function presetAmmo(w, arsenal) {
   const d = WEAPON_DEFAULTS[w.id].ammo;
   const tool = w.group === 'tool';
   switch (arsenal) {
     case 'unlimited': return Infinity;
-    case 'survival': return SURVIVAL_WEAPONS.has(w.id) ? Infinity : w.id === 'skip' ? 2 : w.id === 'supply' ? 2 : w.id === 'sling' ? d : BASIC_TOOLS.has(w.id) ? d : 0; // only 2 rests, or matches could last forever
-    case 'basic': return w.group === 'basic' || BASIC_EXTRA.has(w.id) ? Infinity : BASIC_TOOLS.has(w.id) ? d : 0;
-    case 'normal': return w.group === 'basic' ? Infinity : w.group === 'rare' ? 2 : w.group === 'epic' ? 1 : tool ? d : 0;
+    case 'survival': return SURVIVAL_WEAPONS.has(w.id) ? Infinity : w.id === 'skip' ? 2 : SURVIVAL_TOOLS.has(w.id) ? d : 0; // only 2 rests, or matches could last forever
+    // every bigger arsenal has everything Survival has (and more)
+    case 'basic': return w.group === 'basic' || SURVIVAL_WEAPONS.has(w.id) ? Infinity : SURVIVAL_TOOLS.has(w.id) ? d : 0;
+    case 'normal': return w.group === 'basic' || SURVIVAL_WEAPONS.has(w.id) ? Infinity : w.group === 'rare' ? 2 : w.group === 'epic' ? 1 : tool ? d : 0;
     default: return null;
   }
 }

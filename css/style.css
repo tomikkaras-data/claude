@@ -564,3 +564,35 @@ body.touch .weapon .key { display: none; }
   #weaponBar .wgroup.active { min-width: 0; flex: 1 1 auto; }
   #weaponBar .wgroup-items { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; max-width: none !important; padding-bottom: 2px; }
 }
+
+/* Full-screen weapon picker ("☰ All weapons"): every weapon, by category, scrolling if needed */
+.wtab-all { background: #23304d; }
+body.weapons-open #weaponBar {
+  display: flex;
+  position: fixed;
+  inset: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  z-index: 30;
+  max-height: none;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 16px 20px 24px;
+  overflow-y: auto;
+  border-radius: 16px;
+  background: rgba(14, 17, 27, 0.97);
+  box-shadow: 0 10px 50px rgba(0, 0, 0, 0.6);
+}
+body.weapons-open #weaponBar .wpanel-head {
+  display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 1.05rem;
+  position: sticky; top: -16px; margin: -16px -20px 0; padding: 14px 20px; background: rgba(14, 17, 27, 0.98); z-index: 1;
+}
+body.weapons-open #weaponBar .wpanel-head button { width: 40px; height: 40px; border: 0; border-radius: 10px; background: var(--panel-2); color: var(--text); font-size: 1rem; }
+body.weapons-open #weaponBar .wtabs { display: none; }
+body.weapons-open #weaponBar .wgroup, body.weapons-open #weaponBar .wgroup:not(.active) { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+body.weapons-open #weaponBar .wgroup .wgroup-label { display: block; writing-mode: horizontal-tb; transform: none; font-size: 0.85rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid #2c3450; padding-bottom: 4px; }
+body.weapons-open #weaponBar .wgroup-items { flex-wrap: wrap !important; overflow: visible !important; max-width: none !important; gap: 8px; }
+body.weapons-open #weaponBar .wsep { display: none; }
+body.weapons-open #weaponBar .weapon { width: 92px; height: 64px; font-size: 0.72rem; }
+body.weapons-open #weaponBar .weapon .icon { font-size: 1.5rem; }

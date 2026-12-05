@@ -84,6 +84,12 @@ const App = {
     $('weaponsDone').onclick = () => this.showWeaponConfig(false);
     $('weaponsReset').onclick = () => { s.weapons = {}; s.arsenal = 'standard'; $('arsenal').value = 'standard'; this.save(); this.renderWeaponConfig(); };
     $('weaponToggle').onclick = () => this.toggleWeaponPanel();
+    // Esc closes the full-screen weapon picker (instead of pausing the game)
+    window.addEventListener('keydown', e => {
+      if (e.code === 'Escape' && document.body.classList.contains('weapons-open')) {
+        this.toggleWeaponPanel(false); e.preventDefault(); e.stopImmediatePropagation();
+      }
+    }, true);
     $('optBtn').onclick = () => { if (this.game) this.game.cycleOption(); $('optBtn').blur(); };
     this.updateWeaponsSummary();
     $('skipBtn').onclick = () => {
@@ -375,6 +381,13 @@ const App = {
       tb.onclick = () => { this.weaponTab = gid; tb.blur(); this.renderWeapons(); };
       tabs.appendChild(tb);
     }
+    const all = document.createElement('button');
+    all.type = 'button';
+    all.className = 'wtab wtab-all';
+    all.textContent = '☰ All';
+    all.title = 'Show every weapon, by category';
+    all.onclick = () => { all.blur(); this.toggleWeaponPanel(true); };
+    tabs.appendChild(all);
     bar.appendChild(tabs);
     for (const [gid, label] of GROUPS) {
       // special weapons only show once the team has some

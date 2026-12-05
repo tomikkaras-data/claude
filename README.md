@@ -41,8 +41,8 @@ You need at least two different teams to start. The menu remembers your setup.
 | Arsenal | Starting weapons | Crates |
 |---|---|---|
 | **Survival** | Only the Boomerang, Baseball Bat and Desert Eagle (unlimited) plus the basic tools: Ninja Rope, Parachute ×3, Drill, Pickaxe and Rest & Heal ×2, and also the Slingshot ×2 and 2 Supply Calls | All kinds – crates are how you get anything else |
-| **Basic** | Every basic weapon plus the Slime Bazooka and Plasma Frag Grenade, all unlimited, plus the basic tools | Only wooden crates (health, power-ups, armor) |
-| **Normal** | Basic weapons unlimited, every rare weapon ×2, every epic weapon ×1, all tools; no legendary weapons | No alien crates, and nothing legendary comes out of crates or Supply Calls |
+| **Basic** | Every basic weapon plus the Desert Eagle, all unlimited, plus the basic tools, Slingshot ×2 and 2 Supply Calls (everything Survival has) | Only wooden crates (health, power-ups, armor) |
+| **Normal** | Basic weapons and Survival's weapons unlimited, every other rare weapon ×2, every epic weapon ×1, all tools (2 Supply Calls); no legendary weapons | No alien crates, and nothing legendary comes out of crates or Supply Calls |
 | **Standard** | The usual amounts: at least one of every weapon (Weapon settings can change them) | All kinds |
 | **Unlimited** | Everything, unlimited | All kinds |
 
@@ -53,8 +53,9 @@ Weapons you don't have stay hidden until you pick some up. A monster alien blob 
 Click the 👾 button next to a player in the menu to turn them into a **monster alien blob** (human or CPU):
 
 * A huge wobbly green blob with three eyes and antennae – 80 px radius (8× a normal character) with **1000 health**
-* Knockback resistance 95%: blasts hardly push it, and it's far too heavy for the tornado, the magnet grenade or the vacuum robot
+* Knockback resistance about 50%: blasts push it only half as far, and it's far too heavy for the tornado, the magnet grenade or the vacuum robot
 * A swarm of hits in quick succession counts for less (it soaks up bursts), so lots of tiny fragments don't melt it
+* When it dies it doesn't leave a grave: it melts into a big heap of green toxic mass – toxic sludge, green flames and a stink cloud – that hurts anyone nearby
 * It can't drown: in the sea it wades and paddles along
 * It moves at 20% speed (a bit faster in water) and can barely jump; it can't use ladders, ropes or any tools
 * It only has four weapons, all unlimited: 🟢 Slime Bazooka, 💩 Stinky Poop, 👽 Alien Blaster and 🌀 Teleport
@@ -100,11 +101,11 @@ Weapons are grouped by how strong and how easy to get they are, and inside each 
 |---|---|---|
 | **Basic** | Everyday weapons: always available or plentiful, simple to use | Bazooka, Grenade · Shotgun, MP5 · Baseball Bat, Boomerang · Dynamite, Mine |
 | **Rare** | Stronger or trickier weapons with a few uses each | Stinky Poop, Cluster Bomb, Drilling Rocket, Lava Boulder · Flashbang, Smoke, Gas (tactical grenades) · Desert Eagle, Sniper Rifle, Musket, Flamethrower · Claymore, Mine Mouse (traps) |
-| **Epic** | Big area damage, strikes from the sky and remote-controlled gadgets | Plasma Frag Grenade, Slime Bazooka, Pirate Cannon, Magnet Grenade · Gatling Gun · Air Strike, Zeppelin Strike, Napalm Strike, Lava Anvil, Kamikaze Plane · Drone, Vacuum Robot, Robo Dozer, Frog Clone Bomb · Toxic Leaking Barrel, Tornado |
-| **Legendary** | Game changers, only from steel and alien crates | Armageddon Strike, Nuka Bomb, Tsar Bomb · Plasma Gatling, Alien Bomber Drone, Star Cannon, Alien Blaster |
+| **Epic** | Big area damage, strikes from the sky and remote-controlled gadgets | Slime Bazooka, Pirate Cannon, Magnet Grenade · Gatling Gun · Air Strike, Zeppelin Strike, Napalm Strike, Lava Anvil, Kamikaze Plane · Drone, Vacuum Robot, Robo Dozer, Frog Clone Bomb · Toxic Leaking Barrel, Tornado |
+| **Legendary** | Game changers, only from steel and alien crates | Armageddon Strike, Nuka Bomb, Tsar Bomb · Plasma Frag Grenade, Plasma Gatling, Alien Bomber Drone, Star Cannon, Alien Blaster |
 | **Tools & items** | Moving, digging, protection and support | Ninja Rope, Jetpack, Slingshot, Parachute, Teleport · Drill, Pickaxe · Concrete Block, Watchtower, Anti-Nuke Bunker, Hazmat Suit · Supply Call, Rest & Heal |
 
-On desktop the weapon bar shows one category at a time with tabs to switch (it follows the weapon you pick by key); on phones the picker lists them all by category; the Weapon settings table uses the same groups. A Supply Call brings something from Epic or Legendary.
+On desktop the weapon bar shows one category at a time with tabs to switch (it follows the weapon you pick by key), and the **☰ All** tab opens a full-screen picker with every weapon by category (scrolls if needed; `Esc` closes it); on phones the picker lists them all by category; the Weapon settings table uses the same groups. A Supply Call brings something from Epic or Legendary.
 
 ## Weapon settings
 
@@ -165,7 +166,7 @@ When a storm forms (between turns) the camera shows it first. Storm clouds stay 
 | ☢️ Nuka Bomb | 1 | Launched like the bazooka; enormous blast (75 damage, very wide radius) |
 | 💀 Tsar Bomb | 1 | Like the Nuka Bomb with twice the blast radius (250) |
 | 🧲 Magnet Grenade | 1 | Big, heavy bouncing grenade with a 4 s timer. From the moment it's thrown it pulls in everything within 100 px (characters, crates, barrels, mines – but never the one who threw it) – the closer they are, the harder and faster the pull. Anything within 50 px snaps onto the magnet and rides along with it. When the timer runs out it implodes with a small blast (radius 40, 40 damage) |
-| 🐸 Frog Clone Bomb | 2 | Big frog that hops forward (high hops) – press FIRE again to set it off early – turns at walls and explodes after 5 seconds or when it reaches an enemy. The blast releases 5 frog clones that hop around at random and go off after 1–3 seconds each |
+| 🐸 Frog Clone Bomb | 2 | Big frog that hops forward (high hops) – press FIRE again to set it off early – turns at walls and explodes after 5 seconds or when it reaches an enemy. The blast releases 10 frog clones that hop around at random and go off after 1–3 seconds each |
 | 🔥 Napalm Strike | 1 | Click a target; burning napalm sticks to the ground and hurts anyone standing in it |
 | 🔨 Lava Anvil | 2 | Click a target; a red-hot anvil drops straight down, melts its way down through rock leaving fire along the shaft, and explodes at the bottom (or when it hits someone) |
 | 🟢 Star Cannon | 1 | Fires a toxic green plasma ball (radius 25) straight along your aim: slow, no gravity, no wind. It eats through rock and zaps anyone it passes through 5 times a second. Press FIRE again while it flies to detonate it: the ball stops, swells until it fills the whole blast area and the whole screen goes white. When the light fades it goes off: a huge blast (radius 180), a gush of toxic plasma from the centre in every direction, fire across the area, a shower of 20 green cluster bomblets, and 25 small plasma balls shooting off in random directions. Each small ball bursts when it hits rock, a character, a crate or a mine and splits into 5 more green cluster bomblets. If you don't, it goes off by itself after 15 seconds |
