@@ -578,9 +578,11 @@ class Game {
 
   jump(c, back) {
     if (c.onLadder) { c.onLadder = false; c.x += c.facing * 3; }
-    else if (c.airborne || !this.terrain.collides(c.x, c.y + 1, RAD(c))) return;
+    else if (c.monster) { // the big blob: grounded if it's resting on anything (or paddling in the sea)
+      if (!c.swimming && (Math.abs(c.vy) > 1.5 || !this.terrain.collides(c.x, c.y + 4, RAD(c)))) return;
+    } else if (c.airborne || !this.terrain.collides(c.x, c.y + 1, RAD(c))) return;
     if (back) { c.vy = -6.2; c.vx = -c.facing * 0.9; } else { c.vy = -4.2; c.vx = c.facing * 2.4; }
-    if (c.monster) { c.vy *= 0.55; c.vx *= 0.3; } // a heavy blob barely gets off the ground
+    if (c.monster) { c.vy = back ? -3.6 : -3; c.vx = (back ? -c.facing : c.facing) * 1; c.y -= 2; c.swimming = false; } // just a tiny hop
     c.airborne = true;
     Sound.play('jump');
   }
@@ -1653,7 +1655,7 @@ class Game {
     else if (m.fuse == null) {
       for (const c of this.chars) {
         if (!c.alive || c.team === m.ownerTeam) continue;
-        if (m.claymore ? dist(c.x, c.y, m.x, m.y) < RAD(c) + 8 : dist(c.x, c.y, m.x, m.y) < MINE_TRIGGER) {
+        if (m.claymore ? dist(c.x, c.y, m.x, m.y) < RAD(c) + 8 : dist(c.x, c.y, m.x, m.y) < MINE_TRIGGER + RAD(c) - CHAR_R) { // measured from the body's edge (the monster is huge)
           m.fuse = m.claymore ? 1 : MINE_FUSE; // a claymore goes off the moment it's touched
           if (!m.claymore) Sound.play('beep');
           break;

@@ -57,7 +57,8 @@ Click the 👾 button next to a player in the menu to turn them into a **monster
 * A swarm of hits in quick succession counts for less (it soaks up bursts), so lots of tiny fragments don't melt it
 * When it dies it doesn't leave a grave: it melts into a big heap of green toxic mass – toxic sludge, green flames and a stink cloud – that hurts anyone nearby
 * It can't drown: in the sea it wades and paddles along
-* It moves at 20% speed (a bit faster in water) and can barely jump; it can't use ladders, ropes or any tools
+* It sets off mines it rolls up to (they notice its whole huge body, not just its middle)
+* It moves at 20% speed (a bit faster in water) and can only do tiny hops (`Enter` / `Backspace`, also from the water); it can't use ladders, ropes or any tools
 * It only has four weapons, all unlimited: 🟢 Slime Bazooka, 💩 Stinky Poop, 👽 Alien Blaster and 🌀 Teleport
 
 ## Rules
