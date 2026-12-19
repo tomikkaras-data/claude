@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orb Popper VR</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1026; overflow: hidden; font-family: system-ui, sans-serif; }
+  #help {
+    position: absolute; top: 12px; left: 12px; max-width: 340px;
+    color: #dde6ff; font-size: 14px; line-height: 1.45;
+    background: rgba(0, 0, 0, 0.55); padding: 10px 14px; border-radius: 10px;
+  }
+  #help b { color: #ffd76a; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="help">
+  <b>Orb Popper VR</b><br>
+  Glowing orbs drift toward you. Pop them before they reach you. You have 3 lives.
+  Gold orbs are worth 3 points.<br><br>
+  <b>Quest:</b> tap <i>Enter VR</i>, point a controller and pull the trigger.<br>
+  <b>Desktop:</b> click to start, then click orbs.
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+// ---------- Renderer, scene, camera ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+document.body.appendChild(renderer.domElement);
+document.body.appendChild(VRButton.createButton(renderer));
+
+const BG = new THREE.Color(0x0b1026);
+const scene = new THREE.Scene();
+scene.background = BG.clone();
+scene.fog = new THREE.Fog(0x0b1026, 10, 24);
+
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 100);
+camera.position.set(0, 1.6, 0);
+
+scene.add(new THREE.HemisphereLight(0x8899ff, 0x221133, 1.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+sun.position.set(2, 6, 3);
+scene.add(sun);
+
+// Floor and grid
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(25, 48),
+  new THREE.MeshStandardMaterial({ color: 0x141a3a, roughness: 1 })
+);
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+const grid = new THREE.GridHelper(50, 50, 0x3a4aa0, 0x232c66);
+grid.position.y = 0.002;
+scene.add(grid);
+
+// Starfield
+{
+  const n = 800, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const v = new THREE.Vector3().randomDirection();
+    v.y = Math.abs(v.y) * 0.9 + 0.05;
+    v.normalize().multiplyScalar(45);
+    pos.set([v.x, v.y, v.z], i * 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.15, fog: false })));
+}
+
+// Safe zone ring around the player
+const ring = new THREE.Mesh(
+  new THREE.RingGeometry(0.55, 0.6, 48),
+  new THREE.MeshBasicMaterial({ color: 0x66ccff, transparent: true, opacity: 0.5 })
+);
+ring.rotation.x = -Math.PI / 2;
+ring.position.y = 0.01;
+scene.add(ring);
+
+// ---------- Scoreboard panel (canvas texture, visible inside VR) ----------
+const panelCanvas = document.createElement('canvas');
+panelCanvas.width = 1024; panelCanvas.height = 512;
+const pctx = panelCanvas.getContext('2d');
+const panelTex = new THREE.CanvasTexture(panelCanvas);
+panelTex.colorSpace = THREE.SRGBColorSpace;
+const panel = new THREE.Mesh(
+  new THREE.PlaneGeometry(2.4, 1.2),
+  new THREE.MeshBasicMaterial({ map: panelTex, transparent: true, fog: false })
+);
+panel.position.set(0, 3.1, -4.5);
+panel.rotation.x = 0.18;
+scene.add(panel);
+
+function drawPanel(lines) {
+  pctx.clearRect(0, 0, 1024, 512);
+  pctx.fillStyle = 'rgba(10, 16, 50, 0.85)';
+  pctx.beginPath(); pctx.roundRect(8, 8, 1008, 496, 40); pctx.fill();
+  pctx.strokeStyle = '#66ccff'; pctx.lineWidth = 6; pctx.stroke();
+  pctx.textAlign = 'center'; pctx.textBaseline = 'middle';
+  lines.forEach(([text, size, color], i) => {
+    pctx.font = `bold ${size}px system-ui, sans-serif`;
+    pctx.fillStyle = color;
+    pctx.fillText(text, 512, 110 + i * 110);
+  });
+  panelTex.needsUpdate = true;
+}
+
+// ---------- Audio (tiny synth, no files) ----------
+let audio = null;
+function ensureAudio() {
+  if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+  if (audio.state === 'suspended') audio.resume();
+}
+function tone(type, f0, f1, dur, vol) {
+  if (!audio) return;
+  const t = audio.currentTime;
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur * 1.6);
+  o.connect(g).connect(audio.destination);
+  o.start(t); o.stop(t + dur * 1.6);
+}
+const popSound  = (gold) => gold ? tone('square', 900, 1800, 0.12, 0.18) : tone('triangle', 520, 1100, 0.09, 0.3);
+const hurtSound = () => tone('sawtooth', 180, 50, 0.35, 0.3);
+const startSound = () => { tone('sine', 400, 800, 0.15, 0.25); setTimeout(() => tone('sine', 600, 1200, 0.15, 0.25), 120); };
+
+// ---------- Game state ----------
+const COLORS = [0xff4f7b, 0x4fd1ff, 0x7dff6a, 0xc77dff, 0xff9f43];
+const orbGeo = new THREE.SphereGeometry(1, 24, 16);
+const sparkGeo = new THREE.SphereGeometry(0.025, 6, 4);
+const TARGET = new THREE.Vector3(0, 1.4, 0);
+
+let state = 'ready';            // 'ready' | 'playing' | 'over'
+let score = 0, lives = 3, elapsed = 0, spawnTimer = 0;
+let best = Number(localStorage.getItem('orbPopperBest') || 0);
+const orbs = [];
+const sparks = [];
+let flash = 0;
+
+function showReady() {
+  drawPanel([
+    ['ORB POPPER', 96, '#ffd76a'],
+    ['Pull the trigger (or click) to start', 52, '#dde6ff'],
+    [`Best: ${best}`, 56, '#66ccff'],
+  ]);
+}
+function showHud() {
+  drawPanel([
+    [`Score ${score}`, 110, '#ffffff'],
+    ['♥'.repeat(lives) + '♡'.repeat(3 - lives), 90, '#ff4f7b'],
+    [`Best ${best}`, 50, '#66ccff'],
+  ]);
+}
+function showOver() {
+  drawPanel([
+    ['GAME OVER', 100, '#ff4f7b'],
+    [`Score ${score}   Best ${best}`, 64, '#ffffff'],
+    ['Pull the trigger to play again', 48, '#dde6ff'],
+  ]);
+}
+
+function startGame() {
+  for (const o of orbs) scene.remove(o.mesh);
+  orbs.length = 0;
+  score = 0; lives = 3; elapsed = 0; spawnTimer = 0.5;
+  state = 'playing';
+  startSound();
+  showHud();
+}
+
+function endGame() {
+  state = 'over';
+  if (score > best) { best = score; localStorage.setItem('orbPopperBest', best); }
+  for (const o of orbs) burst(o.mesh.position, o.color, 6);
+  for (const o of orbs) scene.remove(o.mesh);
+  orbs.length = 0;
+  showOver();
+}
+
+function spawnOrb() {
+  const gold = Math.random() < 0.15;
+  const color = gold ? 0xffd76a : COLORS[Math.floor(Math.random() * COLORS.length)];
+  const radius = gold ? 0.15 : 0.2 + Math.random() * 0.1;
+  const ang = (Math.random() * 2 - 1) * Math.PI / 3;      // within ±60° of straight ahead
+  const dist = 10 + Math.random() * 3;
+  const pos = new THREE.Vector3(Math.sin(ang) * dist, 0.8 + Math.random() * 1.8, -Math.cos(ang) * dist);
+  const difficulty = 1 + elapsed * 0.015;
+  const speed = (0.7 + Math.random() * 0.5) * difficulty * (gold ? 1.5 : 1);
+  const vel = TARGET.clone().sub(pos).normalize().multiplyScalar(speed);
+
+  const mesh = new THREE.Mesh(orbGeo, new THREE.MeshStandardMaterial({
+    color, emissive: color, emissiveIntensity: 0.7, roughness: 0.3, metalness: 0.1,
+  }));
+  mesh.scale.setScalar(radius);
+  mesh.position.copy(pos);
+  scene.add(mesh);
+  orbs.push({ mesh, vel, radius, color, gold, phase: Math.random() * 6.28, hover: false });
+}
+
+function burst(pos, color, count = 16) {
+  for (let i = 0; i < count; i++) {
+    const m = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color, transparent: true }));
+    m.position.copy(pos);
+    scene.add(m);
+    sparks.push({ mesh: m, vel: new THREE.Vector3().randomDirection().multiplyScalar(1.5 + Math.random() * 2.5), life: 0.7 });
+  }
+}
+
+function popOrb(index) {
+  const o = orbs[index];
+  score += o.gold ? 3 : 1;
+  popSound(o.gold);
+  burst(o.mesh.position, o.color, o.gold ? 26 : 16);
+  scene.remove(o.mesh);
+  orbs.splice(index, 1);
+  showHud();
+}
+
+// Pick the orb closest along a ray, with generous aim assist.
+function pickOrb(ray) {
+  let bestIdx = -1, bestT = Infinity;
+  const toC = new THREE.Vector3();
+  orbs.forEach((o, i) => {
+    const hitR = o.radius * 1.6 + 0.05;
+    if (ray.distanceSqToPoint(o.mesh.position) > hitR * hitR) return;
+    const t = toC.copy(o.mesh.position).sub(ray.origin).dot(ray.direction);
+    if (t > 0 && t < bestT) { bestT = t; bestIdx = i; }
+  });
+  return { index: bestIdx, distance: bestT };
+}
+
+// "Trigger pulled" from either a controller or the mouse.
+function fire(ray, controller) {
+  ensureAudio();
+  if (state !== 'playing') { startGame(); return; }
+  const { index } = pickOrb(ray);
+  if (index >= 0) {
+    popOrb(index);
+    pulse(controller, 0.6, 50);
+  } else {
+    tone('sine', 200, 150, 0.05, 0.08);
+  }
+}
+
+function pulse(controller, strength, ms) {
+  const gp = controller?.userData.gamepad;
+  const act = gp?.hapticActuators?.[0];
+  if (act?.pulse) act.pulse(strength, ms);
+}
+
+// ---------- VR controllers ----------
+const tmpMat = new THREE.Matrix4();
+const controllers = [];
+for (let i = 0; i < 2; i++) {
+  const c = renderer.xr.getController(i);
+  const laserColor = i === 0 ? 0x66ccff : 0xff7bd0;
+
+  const laser = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]),
+    new THREE.LineBasicMaterial({ color: laserColor, transparent: true, opacity: 0.8 })
+  );
+  laser.scale.z = 12;
+  c.add(laser);
+
+  const tip = new THREE.Mesh(
+    new THREE.ConeGeometry(0.015, 0.08, 12),
+    new THREE.MeshBasicMaterial({ color: laserColor })
+  );
+  tip.rotation.x = -Math.PI / 2;
+  c.add(tip);
+
+  c.userData.laser = laser;
+  c.addEventListener('connected', (e) => { c.userData.gamepad = e.data.gamepad; c.visible = true; });
+  c.addEventListener('disconnected', () => { c.userData.gamepad = null; c.visible = false; });
+  c.addEventListener('selectstart', () => fire(controllerRay(c), c));
+  scene.add(c);
+  controllers.push(c);
+}
+
+function controllerRay(c) {
+  tmpMat.identity().extractRotation(c.matrixWorld);
+  const ray = new THREE.Ray();
+  ray.origin.setFromMatrixPosition(c.matrixWorld);
+  ray.direction.set(0, 0, -1).applyMatrix4(tmpMat);
+  return ray;
+}
+
+renderer.xr.addEventListener('sessionstart', () => {
+  document.getElementById('help').style.display = 'none';
+  ensureAudio();
+});
+renderer.xr.addEventListener('sessionend', () => {
+  document.getElementById('help').style.display = '';
+  camera.position.set(0, 1.6, 0);
+});
+
+// ---------- Desktop fallback: mouse look + click ----------
+const mouse = new THREE.Vector2();
+const raycaster = new THREE.Raycaster();
+window.addEventListener('pointermove', (e) => {
+  mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+});
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (renderer.xr.isPresenting) return;
+  mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  camera.updateMatrixWorld();
+  raycaster.setFromCamera(mouse, camera);
+  fire(raycaster.ray, null);
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------- Main loop ----------
+const clock = new THREE.Clock();
+showReady();
+
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  if (!renderer.xr.isPresenting) {
+    // Gentle mouse-look on desktop
+    camera.rotation.set(mouse.y * 0.35, -mouse.x * 0.6, 0, 'YXZ');
+  }
+
+  if (state === 'playing') {
+    elapsed += dt;
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+      spawnOrb();
+      spawnTimer = Math.max(0.45, 1.6 - elapsed * 0.02);
+    }
+
+    for (let i = orbs.length - 1; i >= 0; i--) {
+      const o = orbs[i];
+      o.mesh.position.addScaledVector(o.vel, dt);
+      o.mesh.position.y += Math.sin(t * 3 + o.phase) * 0.15 * dt;
+      o.mesh.rotation.y += dt;
+      if (o.mesh.position.distanceTo(TARGET) < 0.5) {
+        burst(o.mesh.position, 0xff3344, 10);
+        scene.remove(o.mesh);
+        orbs.splice(i, 1);
+        lives--;
+        flash = 1;
+        hurtSound();
+        controllers.forEach((c) => pulse(c, 1.0, 200));
+        if (lives <= 0) { endGame(); break; }
+        showHud();
+      }
+    }
+  }
+
+  // Laser length + hover highlight
+  orbs.forEach((o) => (o.hover = false));
+  if (renderer.xr.isPresenting) {
+    for (const c of controllers) {
+      if (!c.visible) continue;
+      const { index, distance } = pickOrb(controllerRay(c));
+      c.userData.laser.scale.z = index >= 0 ? distance : 12;
+      if (index >= 0) orbs[index].hover = true;
+    }
+  }
+  for (const o of orbs) {
+    o.mesh.material.emissiveIntensity = o.hover ? 1.6 : 0.7;
+  }
+
+  // Sparks
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const s = sparks[i];
+    s.life -= dt;
+    s.vel.y -= 4 * dt;
+    s.mesh.position.addScaledVector(s.vel, dt);
+    s.mesh.material.opacity = Math.max(0, s.life / 0.7);
+    if (s.life <= 0) { scene.remove(s.mesh); s.mesh.material.dispose(); sparks.splice(i, 1); }
+  }
+
+  // Red flash when hit
+  if (flash > 0) {
+    flash = Math.max(0, flash - dt * 2.5);
+    scene.background.copy(BG).lerp(new THREE.Color(0x661122), flash);
+    scene.fog.color.copy(scene.background);
+  }
+
+  ring.material.opacity = 0.35 + Math.sin(t * 2) * 0.15;
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
