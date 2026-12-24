@@ -1525,7 +1525,7 @@ class Game {
     c.alive = false;
     c.hp = 0;
     c.grave = !drowned && !c.monster;
-    if (c.monster) this.monsterMelt(c);
+    if (c.monster && !drowned) this.monsterMelt(c);
     this.texts.push({ x: c.x, y: c.y - 46, text: drowned ? (this.theme.lava ? `${c.name} fell into the lava!` : `${c.name} drowned!`) : `${c.name} is out!`, color: '#fff', life: 110 });
     if (!drowned) {
       this.burst(c.x, c.y, TEAMS[c.team].color, 25);
@@ -1605,6 +1605,13 @@ class Game {
       }
     }
     if (c.alive && c.wet > 0 && !c.airborne) this.slideWet(c);
+    // beyond the left and right edges of the map the sea is bottomless: even the monster sinks and drowns there
+    const offMap = c.x < -RAD(c) * 0.3 || c.x > WORLD_W + RAD(c) * 0.3;
+    if (c.monster && c.alive && offMap && c.y + RAD(c) * 0.3 > WATER_Y) {
+      this.splash(clamp(c.x, 0, WORLD_W));
+      this.texts.push({ x: clamp(c.x, 60, WORLD_W - 60), y: WATER_Y - 60, text: `🌊 ${c.name} sank in the deep sea!`, color: '#a5d8ff', life: 150 });
+      this.kill(c, true);
+    }
     if (c.monster && c.alive) { // the monster can swim: it floats with its top half out of the water
       const floatY = WATER_Y - RAD(c) * 0.25;
       c.swimming = c.y + RAD(c) * 0.6 > WATER_Y;          // in the sea (wading or floating): paddles along
