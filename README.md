@@ -38,13 +38,15 @@ You need at least two different teams to start. The menu remembers your setup.
 
 ## Arsenals
 
-| Arsenal | Starting weapons | Crates |
-|---|---|---|
-| **Survival** | Only the Boomerang, Baseball Bat and Desert Eagle (unlimited) plus the basic tools: Ninja Rope, Parachute ×3, Drill, Pickaxe and Rest & Heal ×2, and also the Slingshot ×2 and 2 Supply Calls | All kinds – crates are how you get anything else |
-| **Basic** | Every basic weapon plus the Desert Eagle, all unlimited, plus the basic tools, Slingshot ×2 and 2 Supply Calls (everything Survival has) | Only wooden crates (health, power-ups, armor) |
-| **Normal** | Basic weapons and Survival's weapons unlimited, every other rare weapon ×2, every epic weapon ×1, all tools (2 Supply Calls); no legendary weapons | No alien crates, and nothing legendary comes out of crates or Supply Calls |
-| **Standard** | The usual amounts: at least one of every weapon (Weapon settings can change them) | All kinds |
-| **Unlimited** | Everything, unlimited | All kinds |
+| Arsenal | Starting weapons |
+|---|---|
+| **Survival** | Only the Boomerang, Baseball Bat and Desert Eagle (unlimited) plus the basic tools: Ninja Rope, Parachute ×3, Drill, Pickaxe and Rest & Heal ×2, and also the Slingshot ×2 and 2 Supply Calls |
+| **Basic** | Every basic weapon plus the Desert Eagle, all unlimited, plus the basic tools, Slingshot ×2 and 2 Supply Calls (everything Survival has) |
+| **Normal** | Basic weapons and Survival's weapons unlimited, every other rare weapon ×2, every epic weapon ×1, all tools (2 Supply Calls); no legendary weapons |
+| **Standard** | The usual amounts: at least one of every weapon (Weapon settings can change them) |
+| **Unlimited** | Everything, unlimited |
+
+The arsenal only decides what every team **starts** with. Crates, airdrops and Supply Calls are the same in every mode, so you can still find every weapon – rare, epic and legendary – in crates.
 
 Weapons you don't have stay hidden until you pick some up. A monster alien blob always has its own four weapons, whatever the arsenal.
 
