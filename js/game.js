@@ -221,19 +221,26 @@ class Game {
   }
 
   // What's inside a crate: { kind: 'heal' | 'power' | 'armor' | 'ammo' | 'weapon', id?, amount? }
+  // wooden: a rare weapon (now and then a basic one) · steel: an epic weapon · alien: a legendary weapon
+  // toolbox: a power-up (health, ⚡, armor) or a tool that isn't unlimited
   rollCrate(type) {
     const pick = arr => arr[randInt(0, arr.length - 1)];
-    if (type === 'alien') return { kind: 'weapon', id: pick(WEAPONS.filter(w => w.alien)).id, amount: 1 };
-    if (type === 'steel') { const w = pick(WEAPONS.filter(w => w.crate && !w.alien)); return { kind: 'weapon', id: w.id, amount: w.crate }; }
-    if (type !== 'wood') return null; // barrels
-    const r = Math.random();
-    if (r < 0.35) return { kind: 'heal', amount: 35 };
-    if (r < 0.5) return { kind: 'power' };
-    if (r < 0.65) return { kind: 'armor' };
-    const pool = WEAPONS.filter(w => !w.tool && w.kind !== 'skip' && !w.crate && isFinite(WEAPON_DEFAULTS[w.id].ammo));
-    if (!pool.length) return { kind: 'heal', amount: 35 };
-    const w = pick(pool);
-    return { kind: 'ammo', id: w.id, amount: w.id === 'mine' || w.id === 'cluster' ? 2 : 1 };
+    const weapon = groups => {
+      const w = pick(WEAPONS.filter(w => groups.includes(w.group)));
+      return { kind: 'weapon', id: w.id, amount: w.crate || (w.id === 'mine' || w.id === 'cluster' ? 2 : 1) };
+    };
+    if (type === 'wood') return weapon(Math.random() < 0.25 ? ['basic'] : ['rare']);
+    if (type === 'steel') return weapon(['epic']);
+    if (type === 'alien') return weapon(['legendary']);
+    if (type === 'toolbox') {
+      const r = Math.random();
+      if (r < 0.15) return { kind: 'heal', amount: 35 };
+      if (r < 0.3) return { kind: 'power' };
+      if (r < 0.45) return { kind: 'armor' };
+      const w = WEAPON[pick(TOOLBOX_TOOLS)];
+      return { kind: 'weapon', id: w.id, amount: w.crate || 1 };
+    }
+    return null; // barrels
   }
 
   crateLabel(k) {
@@ -248,10 +255,12 @@ class Game {
 
   spawnCrates() {
     const cfg = CRATE_AMOUNTS[this.settings.crates] || CRATE_AMOUNTS.normal;
-    const wood = Math.round(WORLD_W * cfg.wood), steel = Math.round(WORLD_W * cfg.steel), alien = Math.max(cfg.alien ? 1 : 0, Math.round(WORLD_W * cfg.alien));
-    for (let i = 0; i < wood + steel + alien; i++) {
-      const p = this.groundSpot(9);
-      if (p) this.crates.push(this.makeCrate(p.x, p.y, this.crateType(i < wood ? 'wood' : i < wood + steel ? 'steel' : 'alien'), false));
+    const n = t => t === 'alien' ? Math.max(cfg.alien ? 1 : 0, Math.round(WORLD_W * cfg.alien)) : Math.round(WORLD_W * (cfg[t] || 0));
+    for (const t of ['wood', 'toolbox', 'steel', 'alien']) {
+      for (let i = 0; i < n(t); i++) {
+        const p = this.groundSpot(9);
+        if (p) this.crates.push(this.makeCrate(p.x, p.y, this.crateType(t), false));
+      }
     }
   }
 
@@ -358,7 +367,7 @@ class Game {
         if (!spots.length) continue;
         const y = Math.max(-30, spots[0] - 420);
         const r = Math.random();
-        const type = this.crateType(r < 0.55 ? 'wood' : r < 0.88 ? 'steel' : 'alien');
+        const type = this.crateType(r < 0.4 ? 'wood' : r < 0.62 ? 'toolbox' : r < 0.88 ? 'steel' : 'alien');
         this.crates.push(this.makeCrate(x, y, type, true));
         this.texts.push({ x, y: y + 40, text: 'Supply drop!', color: '#fff', life: 100 });
         break;
@@ -403,7 +412,12 @@ class Game {
     const team = this.teams[c.team];
     const ct = k.content || this.rollCrate(k.type) || { kind: 'heal', amount: 35 };
     let text;
-    if (ct.kind === 'weapon') {
+    const gradeHeal = CRATE_HEAL[k.type] || 25;
+    if ((ct.kind === 'weapon' || ct.kind === 'ammo') && !isFinite(team.ammo[ct.id])) {
+      // you already have this one unlimited: the crate heals you instead (better crates heal more)
+      c.hp += gradeHeal;
+      text = `${WEAPON[ct.id].icon} already unlimited: +${gradeHeal} HP`;
+    } else if (ct.kind === 'weapon') {
       const w = WEAPON[ct.id];
       team.ammo[w.id] = (team.ammo[w.id] || 0) + ct.amount;
       text = (k.type === 'alien' ? 'Alien crate: ' : k.type === 'supply' ? 'Supply drop: ' : '') + `${w.icon} ${w.name}${ct.amount > 1 ? ' ×' + ct.amount : ''}`;
@@ -426,7 +440,7 @@ class Game {
 
   crateOpened(k, c, text) {
     this.texts.push({ x: c.x, y: c.y - 50, text, color: '#fff', life: 130 });
-    this.burst(k.x, k.y, { steel: '#b9c2cc', alien: '#7dff5a', supply: '#ffd43b' }[k.type] || '#c08a4a', 18);
+    this.burst(k.x, k.y, { steel: '#b9c2cc', alien: '#7dff5a', supply: '#ffd43b', toolbox: '#e03131' }[k.type] || '#c08a4a', 18);
     Sound.play('pickup');
     this.hooks.onWeaponsChanged && this.hooks.onWeaponsChanged();
   }
@@ -1031,7 +1045,7 @@ class Game {
   destroyCrate(k) {
     if (k.dead) return;
     k.dead = true;
-    const col = { steel: '#b9c2cc', wood: '#c08a4a', alien: '#7dff5a', supply: '#ffd43b', firebarrel: '#e5484d', toxicbarrel: '#3ddc3d' }[k.type];
+    const col = { steel: '#b9c2cc', wood: '#c08a4a', alien: '#7dff5a', supply: '#ffd43b', toolbox: '#e03131', firebarrel: '#e5484d', toxicbarrel: '#3ddc3d' }[k.type];
     this.burst(k.x, k.y, col, 16);
     this.deathBlasts.push({ crate: true, type: k.type, x: k.x, y: k.y, t: 5 });
   }
@@ -3095,7 +3109,7 @@ class Game {
       } else if (id === 'crate') {
         if (s.t % 10 === 1 && s.t < 120 && this.crates.length < 45) { // 12 crates, a parachute every 1/6 s
           const k = (s.t - 1) / 10, r = Math.random();
-          this.crates.push(this.makeCrate(s.x - s.w * 0.45 + ((k * 7) % 12 + 0.5) * s.w * 0.9 / 12, Y, this.crateType(r < 0.6 ? 'wood' : r < 0.93 ? 'steel' : 'alien'), true));
+          this.crates.push(this.makeCrate(s.x - s.w * 0.45 + ((k * 7) % 12 + 0.5) * s.w * 0.9 / 12, Y, this.crateType(r < 0.4 ? 'wood' : r < 0.62 ? 'toolbox' : r < 0.9 ? 'steel' : 'alien'), true));
         }
       } else if (id === 'mine') {
         if (s.t % 25 === 1 && s.t < 100) for (let k = 0; k < 3; k++) { // 12 mines
@@ -4752,7 +4766,7 @@ class Game {
       ctx.moveTo(-8, -8); ctx.lineTo(-16, -30);
       ctx.moveTo(8, -8); ctx.lineTo(16, -30);
       ctx.stroke();
-      ctx.fillStyle = k.type === 'steel' ? '#d9534f' : k.type === 'alien' ? '#7dff5a' : k.type === 'supply' ? '#ffd43b' : '#f2f2f2';
+      ctx.fillStyle = k.type === 'steel' ? '#d9534f' : k.type === 'alien' ? '#7dff5a' : k.type === 'supply' ? '#ffd43b' : k.type === 'toolbox' ? '#4dabf7' : '#f2f2f2';
       ctx.beginPath();
       ctx.ellipse(0, -30, 22, 12, 0, Math.PI, 0);
       ctx.fill();
@@ -4783,6 +4797,21 @@ class Game {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('★', 0, 1);
+    } else if (k.type === 'toolbox') { // red metal toolbox with a handle and latches
+      ctx.strokeStyle = '#3d4248'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(-5, -7); ctx.lineTo(-5, -12); ctx.lineTo(5, -12); ctx.lineTo(5, -7); ctx.stroke();
+      ctx.fillStyle = '#c92a2a';
+      ctx.fillRect(-11, -7, 22, 16);
+      ctx.fillStyle = '#e03131';
+      ctx.fillRect(-11, -7, 22, 5);
+      ctx.strokeStyle = '#7a1414'; ctx.lineWidth = 1.5;
+      ctx.strokeRect(-11, -7, 22, 16);
+      ctx.beginPath(); ctx.moveTo(-11, -2); ctx.lineTo(11, -2); ctx.stroke();
+      ctx.fillStyle = '#ced4da';
+      ctx.fillRect(-8, -3.5, 3, 3); ctx.fillRect(5, -3.5, 3, 3);
+      ctx.fillStyle = '#f8f9fa';
+      ctx.font = 'bold 8px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('🔧', 0, 4);
     } else if (k.type === 'steel') {
       ctx.fillStyle = '#8d96a0';
       ctx.fillRect(-9, -9, 18, 18);

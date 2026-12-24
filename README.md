@@ -150,16 +150,23 @@ When a storm forms (between turns) the camera shows it first. Storm clouds stay 
 
 ## Crates
 
-* Wooden and steel crates lie around the map at the start. Supply drops parachute in more crates every few turns.
+* Crates lie around the map at the start, and supply drops parachute in more every few turns (each drop: 40% wooden, 22% toolbox, 26% steel, 12% alien).
 * Walk into a crate to open it. Your robots collect crates for you too: a Drone, Alien Bomber Drone, Vacuum Robot, Robo Dozer, Mine Mouse or Frog (big or baby – frogs even snatch a crate they hop over) opens any crate it touches for the player who sent it.
-* Everything destructive destroys crates instead: a crate reached by any explosion, a bullet or laser, fire (flamethrower, napalm, burning drops), acid rain or toxic sludge – or hit by a projectile – bursts with a small blast and sprays 10–20 pieces of shrapnel in every direction, like shotgun pellets. Bullets stop at crates. Steel crates also spray burning fuel all around when they burst.
-* **Wooden crates** hold one of:
-  * +35 health
-  * ⚡ a power-up (your next attack does +50% damage)
-  * 🛡 armor (halves incoming damage until it has absorbed 40)
-  * more ammo for a weapon your team already has
-* **Alien crates** (dark purple with a glowing green alien face, the rarest kind) hold a 🌟 Star Cannon or a 👽 Alien Blaster. When one is destroyed it goes off like a plasma frag grenade.
-* **Steel crates** hold more special weapons (not the alien ones). Every team starts with **one of each** special weapon:
+* Everything destructive destroys crates instead: a crate reached by any explosion, a bullet or laser, fire (flamethrower, napalm, burning drops), acid rain or toxic sludge – or hit by a projectile – bursts with a small blast and sprays 10–20 pieces of shrapnel in every direction, like shotgun pellets. Bullets stop at crates. Steel crates also spray burning fuel all around when they burst, and alien crates go off like a plasma frag grenade.
+* Crates come in grades, by the rarity of what's inside:
+
+| Crate | Looks like | Holds | Already unlimited? |
+|---|---|---|---|
+| **Wooden** | Brown planks | A **rare** weapon (now and then a basic one) | +25 health |
+| **Toolbox** | Red metal toolbox | A power-up – +35 health, ⚡ next attack +50%, or 🛡 armor – or a tool that isn't unlimited: Slingshot, Jetpack, Parachute, Teleport, Concrete Block ×3, Anti-Nuke Bunker, Watchtower, Hazmat Suit or Supply Call | +25 health |
+| **Steel** | Grey riveted box with a gold star | An **epic** weapon | +50 health |
+| **Alien** | Dark purple, glowing green alien face (the rarest) | A **legendary** weapon | +75 health |
+| **Supply** | Gold box with a star (only from a Supply Call) | The epic or legendary weapon its label shows | +75 health |
+
+* "Already unlimited": if the crate holds a weapon or tool your team already has unlimited, you get the health instead – the better the crate, the more health.
+* Some weapons come more than one at a time (Desert Eagle, Sniper Rifle, Lava Anvil and Frog Clone Bomb ×2, Mines and Cluster Bombs ×2, Concrete Block ×3).
+
+Some of the weapons you can find:
 
 | Weapon | Per crate | What it does |
 |---|---|---|

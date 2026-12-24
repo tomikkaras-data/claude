@@ -266,10 +266,15 @@ function applyWeaponConfig(overrides, arsenal) {
   }
 }
 
+// Crates by grade: wooden = rare (and basic) weapons, steel = epic, alien = legendary; toolboxes = power-ups and tools.
+// A weapon or tool you already have unlimited turns into health, more for a better crate.
+const CRATE_HEAL = { wood: 25, toolbox: 25, steel: 50, alien: 75, supply: 75 };
+// toolbox tools: everything that isn't unlimited in the Basic arsenal (so not the rope, drill, pickaxe or Rest & Heal)
+const TOOLBOX_TOOLS = ['sling', 'jetpack', 'parachute', 'teleport', 'concrete', 'bunker', 'tower', 'suit', 'supply'];
 const CRATE_AMOUNTS = {
-  off:    { wood: 0, steel: 0, alien: 0, every: 0 },
-  normal: { wood: 1 / 700, steel: 1 / 1400, alien: 1 / 2400, every: 3 },   // per horizontal pixel; airdrop every N turns
-  lots:   { wood: 1 / 380, steel: 1 / 700, alien: 1 / 1200, every: 2 },
+  off:    { wood: 0, toolbox: 0, steel: 0, alien: 0, every: 0 },
+  normal: { wood: 1 / 700, toolbox: 1 / 1000, steel: 1 / 1400, alien: 1 / 2400, every: 3 },   // per horizontal pixel; airdrop every N turns
+  lots:   { wood: 1 / 380, toolbox: 1 / 550, steel: 1 / 700, alien: 1 / 1200, every: 2 },
 };
 const WEAPON = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
 
