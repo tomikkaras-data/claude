@@ -31,6 +31,11 @@ class AIController {
     this.used = new Set();     // tools already used this turn (so it doesn't use them again and again)
     this.thinks = 0;
     this.preDone = false;
+    this.crateTrips = 0;       // step 1: crates close by
+    this.skipCrates = new Set();
+    this.ropeTries = 0;        // step 2: getting closer (rope, digging, walking)
+    this.stuckJumps = 0;
+    this.stuckX = char.x;
   }
 
   get skill() { return DIFFICULTY[this.g.settings.difficulty] || DIFFICULTY.normal; }
@@ -42,12 +47,19 @@ class AIController {
       case 'think':
         if (--this.timer > 0) return;
         if (!this.preDone) { this.preDone = true; if (this.beforeAttack()) { this.timer = 30; return; } }
+        // 1. collect the crates close by before deciding anything
+        if (!g.lockedWeapon) {
+          const k = this.nearCrate();
+          if (k) { this.crate = k; this.crateTrips++; this.phase = 'crate'; this.crateT = Math.round(90 + Math.abs(k.x - c.x) / WALK_SPEED * 1.5); this.crateHops = 0; return; }
+        }
         this.thinks++;
         this.plan = this.computePlan();
         if (this.plan.walkDir) {
-          this.phase = 'walk';
-          this.timer = randInt(60, 130);
+          // 2. no good shot from here: get closer – swing on the rope, dig, or walk
+          this.walked = true; this.walks++;
+          this.startApproach(this.plan.walkDir);
         } else {
+          // 3. choose the weapon and fire
           this.phase = 'aim';
           g.selectWeapon(this.plan.weapon);
           if (this.plan.facing) c.facing = this.plan.facing;
@@ -56,17 +68,68 @@ class AIController {
         return;
 
       case 'walk':
-        g.walk(c, this.plan.walkDir);
-        if (Math.abs(c.x - this.lastX) < 0.2) {
-          if (++this.stuck > 12) { g.jump(c, false); this.stuck = 0; }
-        } else this.stuck = 0;
-        this.lastX = c.x;
-        if (--this.timer <= 0) {
-          this.walked = true;
-          this.walks++;
+        this.moveStep(this.plan.walkDir, 'walk');
+        if (this.phase === 'walk' && --this.timer <= 0) this.phase = 'settle';
+        return;
+
+      case 'crate': {
+        const k = this.crate;
+        if (k.dead || !g.crates.includes(k)) { this.phase = 'settle'; return; }          // got it
+        if (--this.crateT <= 0 || g.turnTimer < 8) { this.giveUpCrate(k); return; }
+        const dx = k.x - c.x;
+        if (Math.abs(dx) > 5) { this.moveStep(Math.sign(dx), 'crate', k); return; }
+        if (c.airborne) return;
+        if (k.y > c.y + 25) {                                                    // it's in a hollow below us: drill down to it
+          if (this.has('drill') && g.digLeft.drill > 30) this.startDig('drill', c.facing, -90, Math.min(220, (k.y - c.y) * 1.4), 'crate');
+          else this.giveUpCrate(k);
+        } else if (k.y < c.y - 12) {                                             // right under it: hop up
+          if (this.crateHops++ < 3) g.jump(c, true); else this.giveUpCrate(k);
+        }
+        return;
+      }
+
+      case 'dig': {
+        // pickaxe (any direction) or drill (straight down) through the ground
+        c.facing = this.digDir; c.aim = this.digAim;
+        g.digging = true;
+        g.dig(c);
+        const reached = this.after === 'crate' && this.crate && (this.crate.dead || c.y >= this.crate.y - 4);
+        if (!g.digging || --this.timer <= 0 || reached) { g.digging = false; this.stuck = 0; this.phase = this.after; }
+        return;
+      }
+
+      case 'rope': {
+        const r = g.rope;
+        if (this.ropeState === 'cast') {
+          g.selectWeapon('rope');
+          c.facing = this.ropeDir; c.aim = this.ropeAngle;
+          g.fireRope();
+          this.ropeState = 'fly'; this.timer = 0;
+          return;
+        }
+        if (this.ropeState === 'fly') {
+          if (!r) { this.ropeTries++; this.phase = 'walk'; this.timer = randInt(60, 120); return; } // missed: walk instead
+          if (r.state === 'attached') { this.ropeState = 'swing'; this.timer = 0; this.ropeStart = c.x; }
+          return;
+        }
+        // swinging: pump towards the enemy and let go when the jump would land somewhere useful
+        if (!r) { g.ropeSwing = 0; g.ropeReel = 0; this.phase = 'settle'; return; }
+        this.timer++;
+        const dir = this.ropeDir;
+        g.ropeSwing = this.timer < 330 ? dir : 0;
+        g.ropeReel = r.len > 200 ? -1 : 0;
+        const forward = c.vx * dir > 3 && (c.x - r.ax) * dir > -10;
+        const land = (forward || this.timer > 330) && this.predictLanding();
+        const useful = land && ((land.x - this.ropeStart) * dir > 60 || this.timer > 330);
+        const going = this.timer < 150 || Math.abs(c.x - this.ropeStart) > 40;  // a swing that isn't getting anywhere: let go
+        if (useful || !going || this.timer > 460 || g.turnTimer < 6) {
+          g.ropeSwing = 0; g.ropeReel = 0;
+          g.releaseRope();
+          this.ropeTries++;
           this.phase = 'settle';
         }
         return;
+      }
 
       case 'settle':
         if (!c.airborne && !c.chute) { this.phase = 'think'; this.timer = 15; }
@@ -111,6 +174,133 @@ class AIController {
         return;
       }
     }
+  }
+
+  // ---- moving about ---------------------------------------------------------------------------------
+
+  // the nearest crate we could walk to (barrels can't be opened)
+  nearCrate() {
+    const g = this.g, c = this.c;
+    if (this.crateTrips >= 4 || g.turnTimer < 10) return null;
+    const reach = c.monster ? 160 : 450;
+    return g.crates.filter(k => !k.dead && !k.airborne && !g.isBarrel(k) && !this.skipCrates.has(k) && !(k.aiFails >= 2) &&
+        Math.abs(k.x - c.x) < reach && k.y - c.y > -100 && k.y - c.y < 220 && k.y < WATER_Y - 5 &&
+        !g.mines.some(m => !m.dead && dist(m.x, m.y, k.x, k.y) < 35))
+      .sort((a, b) => dist(a.x, a.y, c.x, c.y) - dist(b.x, b.y, c.x, c.y))[0] || null;
+  }
+
+  giveUpCrate(k) {
+    k.aiFails = (k.aiFails || 0) + 1;   // remembered between turns, so nobody keeps trying for it
+    this.skipCrates.add(k);
+    this.phase = 'settle';
+  }
+
+  // one step of walking; when stuck: jump, and if that doesn't help, dig through with the pickaxe
+  moveStep(dir, back, target) {
+    const g = this.g, c = this.c;
+    g.walk(c, dir);
+    if (Math.abs(c.x - this.stuckX) > 40) { this.stuckJumps = 0; this.stuckX = c.x; }
+    if (Math.abs(c.x - this.lastX) < 0.2 && !c.airborne) {
+      if (++this.stuck > 12) {
+        this.stuck = 0;
+        if (this.stuckJumps++ < 2 || c.monster) g.jump(c, this.stuckJumps === 2);
+        else if (this.has('pickaxe') && g.digLeft.pickaxe > 30) {
+          const ty = target ? target.y : c.y;
+          this.startDig('pickaxe', dir, clamp(Math.atan2(c.y - ty, 60) * 180 / Math.PI + 10, -30, 40), 90, back);
+        } else if (back === 'crate' && this.crate) this.giveUpCrate(this.crate);
+      }
+    } else this.stuck = 0;
+    this.lastX = c.x;
+  }
+
+  startDig(tool, dir, aim, ticks, after) {
+    const g = this.g;
+    g.releaseRope();
+    g.selectWeapon(tool);
+    if (this.c.weapon !== tool) return false;
+    this.digDir = dir; this.digAim = aim; this.timer = ticks; this.after = after || 'settle';
+    this.phase = 'dig';
+    this.stuckJumps = 0; this.stuckX = this.c.x;
+    return true;
+  }
+
+  // no good shot: work out the best way to get closer to the nearest enemy
+  startApproach(dir) {
+    const g = this.g, c = this.c;
+    const enemies = g.chars.filter(o => o.alive && o.team !== c.team);
+    let e = enemies[0];
+    for (const o of enemies) if (dist(o.x, o.y, c.x, c.y) < dist(e.x, e.y, c.x, c.y)) e = o;
+    const dx = e ? e.x - c.x : dir * 300, dy = e ? e.y - c.y : 0;
+    this.phase = 'walk'; this.timer = randInt(70, 140);
+    if (c.monster || !e) return;
+    // they're down below us: drill straight down
+    if (dy > 110 && Math.abs(dx) < 130 && this.has('drill') && g.digLeft.drill > 60 && g.terrain.isSolid(c.x, c.y + RAD(c) + 4)) {
+      this.startDig('drill', dir, -90, Math.min(180, dy * 1.2), 'settle');
+      return;
+    }
+    // a wall right in front (the rope can't swing through it): walk up to it and dig through
+    const wall = this.blockedAhead(dir, 220);
+    if (wall != null && this.has('pickaxe') && g.digLeft.pickaxe > 60) {
+      if (wall < 40) this.startDig('pickaxe', dir, clamp(Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI + 10, -20, 35), 150, 'settle');
+      else { this.phase = 'walk'; this.timer = Math.round(wall / WALK_SPEED) + 40; this.stuckJumps = 2; } // goes straight to digging when it gets stuck
+      return;
+    }
+    // far away: swing there on the ninja rope
+    if (Math.abs(dx) > 240 && this.ropeTries < 3 && this.has('rope') && g.ropeShots > 0 && Math.sign(dx) === dir) {
+      const a = this.ropeAnchor(dir);
+      if (a != null) { this.phase = 'rope'; this.ropeState = 'cast'; this.ropeDir = dir; this.ropeAngle = a; return; }
+    }
+    // a wall in the way that's too tall to step up: dig through it
+    if (this.has('pickaxe') && g.digLeft.pickaxe > 60 && this.wallAhead(dir) && Math.abs(dy) < 120) {
+      this.startDig('pickaxe', dir, clamp(Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI + 10, -20, 35), 120, 'settle');
+    }
+  }
+
+  // distance to rock straight ahead at chest height (null: open for that far)
+  blockedAhead(dir, range) {
+    const c = this.c, t = this.g.terrain;
+    for (let d = RAD(c) + 4; d <= range; d += 6) {
+      const x = c.x + dir * d;
+      if (x < 0 || x > WORLD_W) return null;
+      if (t.isSolid(x, c.y - 22) && t.isSolid(x, c.y - 45)) return d - RAD(c);
+    }
+    return null;
+  }
+
+  wallAhead(dir) {
+    const c = this.c, t = this.g.terrain;
+    for (let d = 14; d <= 34; d += 4) if (!t.collides(c.x + dir * d, c.y - MAX_CLIMB - 2, RAD(c))) return false;
+    return true;
+  }
+
+  // the rope angle (towards dir) that hooks onto something furthest ahead and well above us
+  ropeAnchor(dir) {
+    const c = this.c, t = this.g.terrain;
+    let best = null, bestX = -Infinity;
+    for (let ang = 85; ang >= 30; ang -= 5) {
+      const a = ang * Math.PI / 180, ux = Math.cos(a) * dir, uy = -Math.sin(a);
+      for (let l = 20; l < ROPE_MAX - 10; l += 4) {
+        const x = c.x + ux * l, y = c.y + uy * l;
+        if (x < 0 || x > WORLD_W) break;
+        if (t.isSolid(x, y)) {
+          if (c.y - y > 50 && l > 70 && (x - c.x) * dir > Math.max(bestX, 50)) { bestX = (x - c.x) * dir; best = ang; }
+          break;
+        }
+      }
+    }
+    return best;
+  }
+
+  // where would we land if we let go of the rope now? (null: in the sea or off the map)
+  predictLanding() {
+    const c = this.c, t = this.g.terrain;
+    let x = c.x, y = c.y, vx = c.vx, vy = c.vy;
+    for (let i = 0; i < 400; i++) {
+      vy += GRAVITY; x += vx; y += vy;
+      if (x < 5 || x > WORLD_W - 5 || y > WATER_Y - 4) return null;
+      if (t.collides(x, y, RAD(c))) return { x, y };
+    }
+    return null;
   }
 
   // During the retreat time: walk away from the nearest danger (our own tornado, mouse, mines, fire, sludge, gas…)
@@ -505,12 +695,10 @@ class AIController {
         if (spot) return { score: 0, weapon: 'teleport', angle: null, target: spot };
       }
       // (a CPU whose only good weapons work up close keeps walking towards them while there's time)
-      if ((best.score < 50 || !best.weapon) && nearest && (this.walks < 1 || (this.walks < 3 && g.turnTimer > 12 && Math.random() < sk.smart + 0.2))) {
-        // nothing worth shooting at: walk to a nearby crate, or towards the nearest enemy
-        const crate = g.crates.filter(k => !k.airborne && !g.isBarrel(k) && Math.abs(k.x - c.x) < 450 && Math.abs(k.y - c.y) < 120)
-          .sort((a, b) => Math.abs(a.x - c.x) - Math.abs(b.x - c.x))[0];
-        const towards = (crate ? crate.x : nearest.x) >= c.x ? 1 : -1;
-        best = { ...best, walkDir: tooClose && !crate ? -towards : towards };
+      if ((best.score < 50 || !best.weapon) && nearest && (this.walks < 1 || (this.walks < 6 && g.turnTimer > 10))) {
+        // nothing worth shooting at: get closer to the nearest enemy (or step back from one that's too close for our big gun)
+        const towards = nearest.x >= c.x ? 1 : -1;
+        best = { ...best, walkDir: tooClose ? -towards : towards };
       } else if (best.score < 0 && this.walked && nearest && Math.abs(nearest.x - c.x) > 600) {
         // still nothing after walking and the enemy is far away: teleport closer, or fling yourself there
         const spot = has('teleport') && this.findTeleportSpot(nearest, false);

@@ -261,6 +261,12 @@ Ammo is shared by the whole team.
 
 ## CPU players
 
+Every CPU turn goes in three steps:
+
+1. **Crates first** – it collects the crates close by (walking, hopping, or drilling down into a hollow), so it can use what's inside.
+2. **Get closer** – if no enemy is in a good firing position, it moves: swings across on the **Ninja Rope**, digs through walls with the **Pickaxe**, drills down with the **Drill** to enemies below it, or walks (jumping over bumps, digging when it's stuck).
+3. **Choose a weapon and fire.**
+
 CPU characters know every weapon in the game and how to use it:
 
 * **Anything that flies** (bazookas, grenades and their cousins, the cannon, musket, boulder, poop, kamikaze plane…): they run the real game physics for hundreds of possible shots – terrain, wind, bounces, timers and other characters included – and score where each one lands, counting the weapon's extras (clusters, gas, fire, mud, frags).
@@ -268,7 +274,7 @@ CPU characters know every weapon in the game and how to use it:
 * **Air strikes** (Air Strike, Napalm, Lava Anvil, Zeppelin, Armageddon) go to enemies under open sky – and only where the blast won't reach the CPU's own team.
 * **Robots and walkers**: drones home in (the Alien Bomber hovers over its target and bombs it, never above its own pilot), the Vacuum Robot grabs someone and dumps them in the sea off the edge of the map, and the dozer, frog, mine mouse, tornado and leaking barrel are sent at enemies on the same level.
 * **Up close**: bat, flamethrower and boomerang – a CPU that only has those keeps walking towards you.
-* **Tools**: they open a parachute when falling fast, put the Hazmat suit on in gas or toxic sludge, wall themselves off with a Concrete Block when hurt, teleport away when badly hurt with an enemy next to them, teleport or slingshot across big maps, call in Supply crates and Rest & Heal when there's nothing to shoot.
+* **Tools**: they use the rope, pickaxe and drill to get about (see above), open a parachute when falling fast, put the Hazmat suit on in gas or toxic sludge, wall themselves off with a Concrete Block when hurt, teleport away when badly hurt with an enemy next to them, teleport or slingshot across big maps, call in Supply crates and Rest & Heal when there's nothing to shoot.
 * After attacking they walk away from their own tornado, mice, mines, fire and gas, and they never fire something whose blast would reach them.
 
 The **difficulty** decides how well they aim and how sensibly they choose:
