@@ -280,9 +280,10 @@ const WEAPON = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
 
 // Aim error applied by CPU players
 const DIFFICULTY = {
-  easy:   { angle: 7,   power: 0.08,  label: 'Easy' },
-  normal: { angle: 3,   power: 0.035, label: 'Normal' },
-  hard:   { angle: 0.6, power: 0.008, label: 'Hard' },
+  // angle/power/target: aiming error · smart: chance of picking the best weapon · wild: chance a bad pick is just random
+  easy:   { angle: 9,   power: 0.1,   target: 80, smart: 0.45, wild: 0.6, coarse: true, label: 'Easy' },
+  normal: { angle: 3,   power: 0.035, target: 22, smart: 0.85, wild: 0,   label: 'Normal' },
+  hard:   { angle: 0.6, power: 0.008, target: 4,  smart: 1,    wild: 0,   label: 'Hard' },
 };
 
 // gen: terrain shape for the theme (hill height, roughness, caves, floating islands, chance of a channel)

@@ -261,7 +261,23 @@ Ammo is shared by the whole team.
 
 ## CPU players
 
-CPU characters run the real game physics for thousands of possible shots, including terrain, wind, bounces and other characters. They pick the shot that does the most damage to enemies. If nothing is in range they walk toward the nearest enemy first. On big maps they teleport closer when the enemy is still too far away. They also use the Shotgun when they have a clear line of sight, and the Air Strike on enemies standing under open sky. The difficulty setting adds aiming error.
+CPU characters know every weapon in the game and how to use it:
+
+* **Anything that flies** (bazookas, grenades and their cousins, the cannon, musket, boulder, poop, kamikaze plane…): they run the real game physics for hundreds of possible shots – terrain, wind, bounces, timers and other characters included – and score where each one lands, counting the weapon's extras (clusters, gas, fire, mud, frags).
+* **Guns** need a clear line to the target; the **Plasma Gatling** and **Alien Blaster** go through rock, so they line up everyone along the beam.
+* **Air strikes** (Air Strike, Napalm, Lava Anvil, Zeppelin, Armageddon) go to enemies under open sky – and only where the blast won't reach the CPU's own team.
+* **Robots and walkers**: drones home in (the Alien Bomber hovers over its target and bombs it, never above its own pilot), the Vacuum Robot grabs someone and dumps them in the sea off the edge of the map, and the dozer, frog, mine mouse, tornado and leaking barrel are sent at enemies on the same level.
+* **Up close**: bat, flamethrower and boomerang – a CPU that only has those keeps walking towards you.
+* **Tools**: they open a parachute when falling fast, put the Hazmat suit on in gas or toxic sludge, wall themselves off with a Concrete Block when hurt, teleport away when badly hurt with an enemy next to them, teleport or slingshot across big maps, call in Supply crates and Rest & Heal when there's nothing to shoot.
+* After attacking they walk away from their own tornado, mice, mines, fire and gas, and they never fire something whose blast would reach them.
+
+The **difficulty** decides how well they aim and how sensibly they choose:
+
+| Difficulty | Aiming | Choice of weapon |
+|---|---|---|
+| Easy | Big aiming errors (±9°, wobbly power, air strikes up to 80 px off), coarser planning | Picks its best option only about half the time; otherwise a worse one, and often just anything it has, fired roughly at someone |
+| Normal | Small errors (±3°) | Best option about 85% of the time, otherwise one of the next best |
+| Hard | Almost perfect | Always the best option |
 
 ## Project structure
 

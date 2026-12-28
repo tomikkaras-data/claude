@@ -1585,6 +1585,8 @@ class Game {
       }
       // parachute: opens by itself when falling with it selected
       if (c.alive && !c.chute && c.airborne && c.vy > 3.5 && c.weapon === 'parachute' && !jet) this.openChute(c);
+      // CPU players open a parachute (if they have one) when they're falling dangerously fast
+      if (c.alive && c.isCPU && !c.monster && !c.chute && c.airborne && c.vy > FALL_SAFE_SPEED + 1 && !jet && !c.inTornado && !c.onMagnet) this.openChute(c);
       if (!c.airborne && !t.collides(c.x, c.y + 1, RAD(c))) c.airborne = true;
       if (c.airborne) {
         if (c.chute) {
@@ -2256,6 +2258,26 @@ class Game {
 
   // --- vacuum robot -------------------------------------------------------------
 
+  // CPU vacuum pilot: suck up the nearest enemy, carry them off the nearer edge of the map, blow them out over the deep sea
+  cpuVacuum(p) {
+    let tx, ty;
+    if (!p.stuck.length) {
+      let best = null;
+      for (const e of this.chars) if (e.alive && e.team !== p.ownerTeam && !e.monster && (!best || dist(e.x, e.y, p.x, p.y) < dist(best.x, best.y, p.x, p.y))) best = e;
+      if (!best) return 0;
+      tx = best.x; ty = best.y - 70;                                    // hover just above them, the hose hanging down
+      if (p.mode !== 'in') p.mode = 'in';
+    } else {
+      const edge = p.x < WORLD_W / 2 ? -60 : WORLD_W + 60;
+      tx = edge; ty = Math.max(80, Math.min(p.y, WATER_Y - 260));       // fly high, out over the sea
+      if ((p.x < 30 || p.x > WORLD_W - 30 || p.ctrl < 45) && p.mode === 'in') { p.mode = 'out'; this.vacRelease(p, true); }
+    }
+    let diff = Math.atan2(ty - p.y, tx - p.x) - p.heading;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    return clamp(diff / 0.05, -1, 1);
+  }
+
   vacNozzle(p) { const h = p.hose[p.hose.length - 1]; return { x: h.x, y: h.y }; }
 
   stepVacuum(p) {
@@ -2267,6 +2289,7 @@ class Game {
       const k = this.keys;
       turn = ((k.ArrowRight || k.KeyD) ? 1 : 0) - ((k.ArrowLeft || k.KeyA) ? 1 : 0);
     }
+    else if (own && own.isCPU) turn = this.cpuVacuum(p);
     p.heading += turn * 0.05;
     let nx = p.x + Math.cos(p.heading) * p.speed, ny = p.y + Math.sin(p.heading) * p.speed;
     if (t.isSolid(nx, ny) || t.isSolid(nx, ny + 7) || t.isSolid(nx + Math.cos(p.heading) * 12, ny) || ny < 20 || ny > WATER_Y - 30 || nx < 10 || nx > WORLD_W - 10) {
@@ -2996,16 +3019,23 @@ class Game {
         let best = null;
         for (const e of this.chars) if (e.alive && e.team !== own.team && (!best || dist(e.x, e.y, p.x, p.y) < dist(best.x, best.y, p.x, p.y))) best = e;
         if (best) {
-          let diff = Math.atan2(best.y - p.y, best.x - p.x) - p.heading;
+          // the alien bomber aims for a spot high above its target and starts bombing once it's over it
+          // (it holds a height above them and sweeps back and forth across them while bombing)
+          const ty = p.bomber ? best.y - 150 : best.y;
+          const away = best.x >= own.x ? 1 : -1;                         // sweep on the far side, away from its own pilot
+          const tx = p.bomber && Math.abs(best.x - p.x) < 50 ? best.x + away * 140 : best.x;
+          let diff = Math.atan2(ty - p.y, tx - p.x) - p.heading;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
           turn = clamp(diff / 0.06, -1, 1);
+          if (p.bomber && !p.bombing && Math.abs(best.x - p.x) < 140 && best.y > p.y) { p.bombing = true; p.bombT = 0; }
         }
       }
       p.heading += turn * 0.06;
       p.vx = Math.cos(p.heading) * p.speed;
       p.vy = Math.sin(p.heading) * p.speed;
-      if (p.bombing && p.bombT++ % p.dropEvery === 0) { // alien bomber: a big green plasma bomb every 0.2 s
+      const tooNearPilot = own && own.isCPU && Math.abs(p.x - own.x) < 200; // a CPU pilot won't bomb itself
+      if (p.bombing && p.bombT++ % p.dropEvery === 0 && !tooNearPilot) { // alien bomber: a big green plasma bomb every 0.2 s
         this.projectiles.push({
           weapon: 'alienbomb', x: p.x, y: p.y + 7, vx: p.vx * 0.35, vy: 0.8, wind: false, bounce: false, fuse: null,
           radius: p.bombletRadius, damage: p.bombletDamage, cluster: p.bombClusters, clusterWeapon: 'greenlet',

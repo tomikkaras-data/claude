@@ -1,6 +1,20 @@
 // ---------------------------------------------------------------------------
-// CPU player: simulates many shots with the real physics and picks the best
+// CPU player: simulates shots with the real physics, scores every weapon it has
+// and picks one. The difficulty decides how well it aims and how sensible its
+// choice of weapon is (an easy CPU often picks something silly and misses).
 // ---------------------------------------------------------------------------
+
+// Which flight a projectile weapon follows (weapons in one group share the simulated paths)
+const AI_FLIGHT = {
+  rocket: ['bazooka', 'nuke', 'tsar', 'slimebazooka', 'drillrocket'],          // wind, explodes on impact
+  poop: ['poop'],                                                             // wind, thrown much further
+  grenade: ['grenade', 'cluster', 'plasmagrenade', 'gas', 'flashbang'],       // bounces, timer
+  magnet: ['magnet'],                                                         // bounces, 4 s timer
+  heavy: ['cannon', 'musket', 'boulder'],                                     // no wind, explodes / rolls on impact
+  plane: ['kamikaze'],                                                        // glides a little and drifts in the wind
+};
+// Tools a CPU knows how to use as part of a plan (others are used in the "before I attack" step or not at all)
+const AI_TOOL_PLANS = new Set(['teleport', 'supply', 'sling', 'skip']);
 
 class AIController {
   constructor(game, char) {
@@ -9,26 +23,35 @@ class AIController {
     this.phase = 'think';
     this.timer = 45;
     this.walked = false;
+    this.walks = 0;
     this.plan = null;
     this.power = 0;
     this.stuck = 0;
     this.lastX = char.x;
+    this.used = new Set();     // tools already used this turn (so it doesn't use them again and again)
+    this.thinks = 0;
+    this.preDone = false;
   }
+
+  get skill() { return DIFFICULTY[this.g.settings.difficulty] || DIFFICULTY.normal; }
 
   update() {
     const g = this.g, c = this.c;
-    if (g.hasFired) return; // nothing to do while retreating
+    if (g.hasFired) { this.retreat(); return; } // after the attack: get away from anything dangerous nearby
     switch (this.phase) {
       case 'think':
         if (--this.timer > 0) return;
+        if (!this.preDone) { this.preDone = true; if (this.beforeAttack()) { this.timer = 30; return; } }
+        this.thinks++;
         this.plan = this.computePlan();
-        if (this.plan.walkDir && !this.walked) {
+        if (this.plan.walkDir) {
           this.phase = 'walk';
           this.timer = randInt(60, 130);
         } else {
           this.phase = 'aim';
           g.selectWeapon(this.plan.weapon);
           if (this.plan.facing) c.facing = this.plan.facing;
+          if (this.plan.fuse && WEAPON[this.plan.weapon].fuseSelect) c.fuse = this.plan.fuse;
         }
         return;
 
@@ -40,12 +63,13 @@ class AIController {
         this.lastX = c.x;
         if (--this.timer <= 0) {
           this.walked = true;
+          this.walks++;
           this.phase = 'settle';
         }
         return;
 
       case 'settle':
-        if (!c.airborne) { this.phase = 'think'; this.timer = 15; }
+        if (!c.airborne && !c.chute) { this.phase = 'think'; this.timer = 15; }
         return;
 
       case 'aim': {
@@ -68,29 +92,105 @@ class AIController {
           this.power += 1 / CHARGE_TICKS;
           g.chargePower = this.power;
           g.charging = true;
-          if (this.power >= p.power) {
-            g.charging = false;
-            g.fire(p.power);
-          }
-        } else if (--this.timer <= 0) {
+          if (this.power < p.power) return;
+          g.charging = false;
+          g.fire(p.power);
+        } else {
+          if (--this.timer > 0) return;
           if (w.kind === 'target') g.fireAt(p.target.x, p.target.y);
           else g.fire(1);
-          // a second shot is left (shotgun): look again, without walking
-          if (g.lockedWeapon) { this.phase = 'think'; this.timer = 35; this.walked = true; }
+        }
+        // a second shot is left (shotgun, MP5): look again, without walking
+        if (g.lockedWeapon) { this.phase = 'think'; this.timer = 35; this.walked = true; return; }
+        // used a tool that doesn't end the attack (slingshot, supply call…): land, then think again
+        if (!g.hasFired && !g.gunBurst) {
+          this.used.add(p.weapon);
+          this.walked = true;
+          this.phase = this.thinks > 6 ? 'idle' : 'settle';
         }
         return;
       }
     }
   }
 
+  // During the retreat time: walk away from the nearest danger (our own tornado, mouse, mines, fire, sludge, gas…)
+  retreat() {
+    const g = this.g, c = this.c;
+    if (!c.alive || c.airborne || g.state !== 'turn' || Math.random() > this.skill.smart + 0.2) return;
+    const R = RAD(c) + 130;
+    let fx = 0, n = 0;
+    const flee = (x, y, w = 1) => { if (Math.abs(x - c.x) < R && Math.abs(y - c.y) < R) { fx += Math.sign(c.x - x || 1) * w; n++; } };
+    for (const p of g.projectiles) if (p.tornado || p.mouse || p.walker || p.dozer || p.bounce || p.magnet) flee(p.x, p.y, 2);
+    for (const m of g.mines) if (!m.dead && m.ownerTeam !== -2) flee(m.x, m.y);
+    for (const f of g.fires) flee(f.x, f.y, 0.3);
+    for (const d of g.toxic) flee(d.x, d.y, 0.1);
+    for (const q of g.gases) if (dist(q.x, q.y, c.x, c.y) < q.r + 40) flee(q.x, q.y, 2);
+    if (!n || !fx) return;
+    g.walk(c, fx > 0 ? 1 : -1);
+  }
+
   env() {
     return { terrain: this.g.terrain, wind: this.g.wind, chars: this.g.chars };
   }
 
-  simulate(weapon, angle, facing, power) {
+  has(id) {
+    const g = this.g, c = this.c;
+    if (g.lockedWeapon) return g.lockedWeapon === id;
+    if (this.used.has(id)) return false;
+    return g.hasAmmo(c, id);
+  }
+
+  // ---- things done before choosing the attack (they don't use it up) ------------------------
+
+  beforeAttack() {
+    const g = this.g, c = this.c, sk = this.skill;
+    if (c.monster) return false;
+    // put the Hazmat suit on when standing in (or right next to) gas or toxic sludge
+    if (!c.suit && (this.has('suit') || c.ownsSuit) && Math.random() < sk.smart) {
+      const nearGas = g.gases.some(q => dist(q.x, q.y, c.x, c.y) < q.r + 30) || g.toxic.some(d => dist(d.x, d.y, c.x, c.y) < 60);
+      if (nearGas) { g.selectWeapon('suit'); g.toggleSuit(c); return true; }
+    }
+    // hurt, with an enemy closing in: wall yourself off with a concrete block
+    const enemies = g.chars.filter(o => o.alive && o.team !== c.team);
+    if (this.has('concrete') && c.hp < c.maxHp * 0.5 && Math.random() < sk.smart * 0.6) {
+      const e = enemies.filter(e => Math.abs(e.x - c.x) < 400 && Math.abs(e.y - c.y) < 150).sort((a, b) => Math.abs(a.x - c.x) - Math.abs(b.x - c.x))[0];
+      if (e) {
+        const x = c.x + Math.sign(e.x - c.x) * 40, y = c.y - 14;
+        g.selectWeapon('concrete'); c.buildAngle = 90;
+        const before = g.teams[c.team].ammo.concrete;
+        g.fireAt(x, y);
+        c.buildAngle = 0;
+        if (g.teams[c.team].ammo.concrete < before) return true;
+      }
+    }
+    return false;
+  }
+
+  // ---- simulation ----------------------------------------------------------------------------------
+
+  // the kamikaze plane: falls a little slower than a stone and drifts with half the wind
+  simulatePlane(angle, facing, power) {
+    const c = this.c, t = this.g.terrain, a = angle * Math.PI / 180, sp = Math.max(0.15, power) * WEAPON.kamikaze.power;
+    let x = c.x + Math.cos(a) * facing * 18, y = c.y - 8 - Math.sin(a) * 18, vx = Math.cos(a) * facing * sp, vy = -Math.sin(a) * sp;
+    for (let i = 0; i < 700; i++) {
+      vy = Math.min(vy + GRAVITY * 0.85, 11);
+      vx += this.g.wind * WIND_ACC * 0.5;
+      const n = Math.max(1, Math.ceil(Math.hypot(vx, vy) / 2));
+      for (let k = 0; k < n; k++) {
+        x += vx / n; y += vy / n;
+        if (t.isSolid(x, y)) return { x, y };
+        if (i > 12 && this.g.chars.some(o => o.alive && dist(o.x, o.y, x, y) < RAD(o) + 6)) return { x, y };
+      }
+      if (y > WATER_Y || x < -100 || x > WORLD_W + 100) return null;
+    }
+    return null;
+  }
+
+  simulate(weapon, angle, facing, power, fuseTicks) {
     const c = this.c;
+    if (weapon === 'plane') return this.simulatePlane(angle, facing, power);
     const shooter = { x: c.x, y: c.y, aim: angle, facing, id: c.id, team: c.team, r: c.r };
-    const p = launchProjectile(weapon, shooter, power);
+    const p = launchProjectile(weapon, shooter, power, fuseTicks);
     const env = this.env();
     for (let i = 0; i < 700; i++) {
       const r = stepProjectile(p, env);
@@ -100,11 +200,23 @@ class AIController {
     return null;
   }
 
+  flightWeapon(kind) {
+    switch (kind) {
+      case 'rocket': return WEAPON.bazooka;
+      case 'poop': return WEAPON.poop;
+      case 'grenade': return WEAPON.grenade;
+      case 'magnet': return WEAPON.magnet;
+      case 'plane': return 'plane';
+      default: return { id: 'heavy', wind: false, bounce: false, radius: 0, damage: 0 };
+    }
+  }
+
+  // damage-based score of a blast at (x, y); hurting your own team (or yourself) counts against it
   scoreBlast(x, y, radius, damage, enemies, friends) {
     let score = 0;
     let minD = Infinity;
-    const reach = radius + CHAR_R;
     for (const e of enemies) {
+      const reach = radius + RAD(e);
       const d = dist(x, y, e.x, e.y);
       minD = Math.min(minD, d);
       if (d < reach) {
@@ -113,11 +225,11 @@ class AIController {
         if (dmg >= e.hp) score += 300;
       }
     }
-    // Avoid our own team: with friendly fire on, count the damage we'd do to them (and to ourselves)
     for (const f of friends) {
+      const reach = radius + RAD(f);
       const d = dist(x, y, f.x, f.y);
       if (d >= reach) continue;
-      if (this.g.friendlyFire) {
+      if (this.g.friendlyFire || f === this.c) {
         const dmg = damage * (1 - d / reach);
         score -= Math.min(dmg, f.hp) * 14 + (dmg >= f.hp ? 400 : 0);
       } else score -= 40; // still blows the ground away under them
@@ -125,220 +237,320 @@ class AIController {
     return score - minD * 0.05;
   }
 
-  findTeleportSpot(enemy) {
-    const g = this.g;
-    for (let attempt = 0; attempt < 40; attempt++) {
-      const x = clamp(enemy.x + (Math.random() < 0.5 ? -1 : 1) * rand(160, 320), 20, WORLD_W - 20);
+  // how good it is for a weapon to land at (x, y), counting its extras (clusters, gas, fire, mud…)
+  scoreLanding(id, x, y, enemies, friends) {
+    const w = WEAPON[id], B = (r, d) => this.scoreBlast(x, y, r, d, enemies, friends);
+    switch (id) {
+      case 'cluster': return B(w.radius, w.damage) + 0.35 * B(w.bombletRadius * 2.2, w.bombletDamage * w.cluster * 0.3);
+      case 'plasmagrenade': return B(w.radius, w.damage) + 0.4 * B(130, 70);
+      case 'slimebazooka': return B(w.radius, w.damage) + 0.4 * B(100, 40);
+      case 'poop': return B(w.radius, w.damage) + 0.4 * B(w.gasR + 50, w.gasDmg + 25);
+      case 'gas': return 0.8 * B(w.radius, w.damage);
+      case 'magnet': return B(w.pullRadius, w.damage);
+      case 'drillrocket': return B(w.radius, w.damage);
+      case 'cannon': return B(w.radius, w.damage) + 0.3 * B(120, w.bombletDamage);
+      case 'musket': return B(28, w.damage * w.pellets * 0.55);
+      case 'boulder': return B(w.radius, w.damage) + 0.35 * B(110, 30);
+      case 'kamikaze': return B(70, w.bombletDamage * 2.5);
+      case 'flashbang': { // no damage: daze everyone caught (but not ourselves)
+        let s = 0;
+        for (const e of enemies) if (dist(x, y, e.x, e.y) < w.radius) s += 45;
+        if (dist(x, y, this.c.x, this.c.y) < w.radius) s -= 90;
+        return s - 30;
+      }
+      default: return B(w.radius, w.damage);
+    }
+  }
+
+  clearSky(x, y) {
+    for (let yy = 0; yy < y - 12; yy += 3) if (this.g.terrain.isSolid(x, yy)) return false;
+    return true;
+  }
+
+  lineOfSight(e, extra = 10) {
+    const c = this.c, dx = e.x - c.x, dy = e.y - c.y, d = Math.hypot(dx, dy);
+    const facing = dx >= 0 ? 1 : -1;
+    const angle = Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI;
+    if (Math.abs(angle) > 85) return null;
+    const a = angle * Math.PI / 180;
+    const hit = traceRay(this.env(), c.x, c.y, Math.cos(a) * facing, -Math.sin(a), d + extra, c.id);
+    return hit.hit === e ? { angle, facing, d } : null;
+  }
+
+  // characters near a straight line from us at the given angle (for weapons that go through rock)
+  alongLine(angle, facing, range, width, chars) {
+    const c = this.c, a = angle * Math.PI / 180, dx = Math.cos(a) * facing, dy = -Math.sin(a);
+    const out = [];
+    for (const o of chars) {
+      if (o === c) continue;
+      const t = (o.x - c.x) * dx + (o.y - c.y) * dy;
+      if (t < 10 || t > range) continue;
+      const off = Math.abs((o.x - c.x) * dy - (o.y - c.y) * dx);
+      if (off < RAD(o) + width) out.push({ o, t });
+    }
+    return out;
+  }
+
+  findTeleportSpot(near, far) {
+    const g = this.g, enemies = g.chars.filter(o => o.alive && o.team !== this.c.team);
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const x = far ? rand(60, WORLD_W - 60) : clamp(near.x + (Math.random() < 0.5 ? -1 : 1) * rand(160, 320), 20, WORLD_W - 20);
       const spots = g.terrain.standSpots(x);
       if (!spots.length) continue;
       const y = spots[0];
       if (g.mines.some(m => dist(m.x, m.y, x, y) < 50)) continue;
+      if (far && enemies.some(e => dist(e.x, e.y, x, y) < 450)) continue;
       return { x, y: y - 4 };
     }
     return null;
   }
 
+  // ---- the plan ---------------------------------------------------------------------------------------
+
   computePlan() {
-    const g = this.g, c = this.c;
-    const ammo = g.teams[c.team].ammo;
-    const has = id => g.lockedWeapon ? g.lockedWeapon === id : c.monster ? MONSTER_WEAPONS.has(id) : ammo[id] > 0; // the monster only has its own weapons (unlimited)
+    const g = this.g, c = this.c, sk = this.skill;
+    const has = id => this.has(id);
     // enemies hidden in smoke can't be seen
     const enemies = g.chars.filter(o => o.alive && o.team !== c.team && !g.inSmoke(o.x, o.y));
     const friends = g.chars.filter(o => o.alive && o.team === c.team);
-    const noise = DIFFICULTY[g.settings.difficulty] || DIFFICULTY.normal;
-    let best = { score: -Infinity };
+    const allChars = g.chars.filter(o => o.alive);
     const killBonus = (dmg, e) => Math.min(dmg, e.hp) * 10 + (dmg >= e.hp ? 300 : 0);
-    // A random taste for each weapon this turn, so CPUs vary their choices
-    // (otherwise, with unlimited ammo, the strongest weapon would win every time)
+    // a random taste for each weapon this turn, so CPUs vary their choices
     const taste = {};
     const like = (id, sc) => {
-      if (taste[id] == null) taste[id] = WEAPON[id].crate ? rand(0.55, 1.05) : rand(0.8, 1.15);
+      if (taste[id] == null) taste[id] = rand(0.8, 1.15) * (WEAPON[id].group === 'legendary' ? 0.85 : 1);
       return sc > 0 ? sc * taste[id] : sc;
-    }
+    };
+    // the best way to use each weapon
+    const bestPer = {};
+    let tooClose = false;   // a great weapon we can't use from here: step back first
+    const add = plan => {
+      plan.score = like(plan.weapon, plan.score);
+      if (!bestPer[plan.weapon] || plan.score > bestPer[plan.weapon].score) bestPer[plan.weapon] = plan;
+    };
 
-    // Ballistic weapons: simulate the real flight for many angles and powers
-    for (const id of ['bazooka', 'grenade', 'nuke', 'slimebazooka', 'poop']) {
-      if (!has(id)) continue;
-      const w = WEAPON[id];
+    // --- anything that flies: simulate the real paths for many angles and powers
+    const aStep = sk.coarse ? 8 : 5, pStep = sk.coarse ? 0.1 : 0.07;
+    for (const [kind, ids] of Object.entries(AI_FLIGHT)) {
+      const usable = ids.filter(has);
+      if (!usable.length) continue;
+      const fw = this.flightWeapon(kind);
+      const fuse = kind === 'grenade' ? c.fuse * TICK_RATE : undefined;
       for (const facing of [-1, 1]) {
-        for (let angle = -60; angle <= 85; angle += 4) {
-          for (let power = 0.2; power <= 1.0001; power += 0.06) {
-            const pt = this.simulate(w, angle, facing, power);
+        for (let angle = -60; angle <= 85; angle += aStep) {
+          for (let power = 0.2; power <= 1.0001; power += pStep) {
+            const pt = this.simulate(fw, angle, facing, power, fuse);
             if (!pt) continue;
-            const s = like(id, this.scoreBlast(pt.x, pt.y, w.radius, w.damage, enemies, friends));
-            if (s > best.score) best = { score: s, weapon: id, angle, facing, power };
+            for (const id of usable) add({ score: this.scoreLanding(id, pt.x, pt.y, enemies, friends), weapon: id, angle, facing, power, fuse: kind === 'grenade' ? c.fuse : null });
           }
         }
       }
     }
 
-    // Guns: need a clear line of sight to an enemy
+    // --- guns: need a clear line to the target
     for (const id of ['shotgun', 'deagle', 'sniper', 'gatling', 'mp5']) {
       if (!has(id)) continue;
       const w = WEAPON[id];
       for (const e of enemies) {
-        const dx = e.x - c.x, dy = e.y - c.y, d = Math.hypot(dx, dy);
-        if (d > w.range - 20) continue;
-        const facing = dx >= 0 ? 1 : -1;
-        const angle = Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI;
-        if (Math.abs(angle) > 85) continue;
-        const a = angle * Math.PI / 180;
-        const hit = traceRay(this.env(), c.x, c.y, Math.cos(a) * facing, -Math.sin(a), w.range, c.id);
-        if (hit.hit !== e) continue;
+        const los = this.lineOfSight(e);
+        if (!los || los.d > w.range - 20) continue;
+        const d = los.d;
         let expected = w.damage;
         if (id === 'shotgun') expected = w.pellets * w.damage * clamp(110 / d, 0.25, 1);
         if (id === 'gatling') expected = w.bullets * w.damage * clamp(160 / d, 0.15, 0.7);
         if (id === 'mp5') expected = w.burst * w.damage * clamp(250 / d, 0.4, 1) * (g.lockedWeapon ? 1 : 2);
-        const s = like(id, killBonus(expected, e) + 15);
-        if (s > best.score) best = { score: s, weapon: id, angle, facing, power: 1 };
+        add({ score: killBonus(expected, e) + 15, weapon: id, angle: los.angle, facing: los.facing, power: 1 });
       }
     }
 
-    // Drone: flies straight at an enemy in sight and homes in
-    if (has('drone')) {
-      const w = WEAPON.drone;
+    // --- weapons that go straight through rock: plasma gatling lasers and alien blaster bolts
+    if (has('plasmagatling') || has('blaster')) {
       for (const e of enemies) {
         const dx = e.x - c.x, dy = e.y - c.y, d = Math.hypot(dx, dy);
-        if (d > 520) continue;
-        const facing = dx >= 0 ? 1 : -1;
-        const angle = Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI;
-        if (Math.abs(angle) > 85) continue;
-        const a = angle * Math.PI / 180;
-        const hit = traceRay(this.env(), c.x, c.y, Math.cos(a) * facing, -Math.sin(a), d + 20, c.id);
-        if (hit.hit !== e) continue;
-        const s = like('drone', killBonus(w.damage * 0.85, e) - 10);
-        if (s > best.score) best = { score: s, weapon: 'drone', angle, facing, power: 1 };
+        const facing = dx >= 0 ? 1 : -1, angle = Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI;
+        if (Math.abs(angle) > 85 || d < 30) continue;
+        if (has('plasmagatling')) {
+          const hits = this.alongLine(angle, facing, WORLD_W * 2, 4, allChars);
+          let s = 0;
+          for (const h of hits) {
+            const dmg = 100 * WEAPON.plasmagatling.damage * Math.min(1, 380 / h.t);
+            s += h.o.team === c.team ? -(Math.min(dmg, h.o.hp) * 14 + (g.friendlyFire ? 0 : -Math.min(dmg, h.o.hp) * 14)) : killBonus(dmg, h.o);
+          }
+          add({ score: s, weapon: 'plasmagatling', angle, facing, power: 1 });
+        }
+        if (has('blaster')) {
+          const w = WEAPON.blaster, range = w.speed * w.life;
+          let s = 0;
+          for (const off of [-w.boltSpread, 0, w.boltSpread]) {
+            for (const h of this.alongLine(angle + off, facing, range, 6, allChars)) {
+              const dmg = w.damage + 8;
+              s += h.o.team === c.team ? (g.friendlyFire ? -dmg * 14 : 0) : killBonus(dmg, h.o);
+            }
+          }
+          add({ score: s - 10, weapon: 'blaster', angle, facing, power: 1 });
+        }
       }
     }
 
-    // Star Cannon: goes through anything, so any enemy in range will do (it's set off next to them)
+    // --- drones: fly straight at an enemy in sight (the alien one also bombs from above)
+    for (const id of ['drone', 'aliendrone']) {
+      if (!has(id)) continue;
+      for (const e of enemies) {
+        const los = this.lineOfSight(e, 20);
+        if (!los || los.d > (id === 'drone' ? 520 : 650)) continue;
+        add({ score: killBonus(id === 'drone' ? WEAPON.drone.damage * 0.85 : 70, e) - 10, weapon: id, angle: clamp(los.angle + (id === 'aliendrone' ? 25 : 0), -85, 85), facing: los.facing, power: 1 });
+      }
+    }
+
+    // --- vacuum robot: grab someone and drop them in the sea beyond the edge of the map
+    if (has('vacuum')) {
+      for (const e of enemies) {
+        if (e.monster || Math.abs(e.x - c.x) > 600) continue;
+        const nearEdge = Math.min(e.x, WORLD_W - e.x) < 700;
+        add({ score: killBonus(nearEdge ? e.hp * 0.6 : 25, e) + 10, weapon: 'vacuum', angle: 40, facing: e.x >= c.x ? 1 : -1, power: 1 });
+      }
+    }
+
+    // --- Star Cannon: goes through anything, set off next to them
     if (has('plasma')) {
       for (const e of enemies) {
         const dx = e.x - c.x, dy = e.y - c.y, d = Math.hypot(dx, dy);
-        if (d > 700 || d < 90) continue;
+        if (d > 700) continue;
+        if (d < 380) { tooClose = true; continue; } // its huge blast and flying plasma would reach us
         const angle = Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI;
         if (Math.abs(angle) > 85) continue;
-        const s = like('plasma', killBonus(WEAPON.plasma.bombletDamage * 0.8, e) + 30);
-        if (s > best.score) best = { score: s, weapon: 'plasma', angle, facing: dx >= 0 ? 1 : -1, power: 1 };
+        if (friends.some(f => f !== c && dist(f.x, f.y, e.x, e.y) < 380)) continue;
+        add({ score: killBonus(WEAPON.plasma.bombletDamage * 0.8, e) + 30, weapon: 'plasma', angle, facing: dx >= 0 ? 1 : -1, power: 1 });
       }
     }
 
-    // Tornado: send it at an enemy standing on the same stretch of ground
-    if (has('tornado')) {
-      for (const e of enemies) {
-        const dx = e.x - c.x, dy = e.y - c.y;
-        if (Math.abs(dx) > 380 || Math.abs(dx) < 40 || Math.abs(dy) > 90) continue;
-        const s = like('tornado', killBonus(WEAPON.tornado.damage + 15, e) + 20);
-        if (s > best.score) best = { score: s, weapon: 'tornado', angle: c.aim, facing: dx >= 0 ? 1 : -1, power: 1 };
-      }
+    // --- things that travel along the ground at someone on the same level
+    for (const e of enemies) {
+      const dx = e.x - c.x, dy = e.y - c.y, facing = dx >= 0 ? 1 : -1;
+      if (has('tornado') && Math.abs(dx) < 380 && Math.abs(dx) > 40 && Math.abs(dy) < 90)
+        add({ score: killBonus(WEAPON.tornado.damage + 15, e) + 20, weapon: 'tornado', angle: c.aim, facing, power: 1 });
+      if (has('dozer') && Math.abs(dx) < 450 && Math.abs(dx) > 60 && Math.abs(dy) < 120)
+        add({ score: killBonus(WEAPON.dozer.damage * 0.8 + 20, e) + 10, weapon: 'dozer', angle: null, facing, power: 1 });
+      if (has('frog') && Math.abs(dx) < 420 && Math.abs(dx) > 50 && Math.abs(dy) < 120)
+        add({ score: killBonus(WEAPON.frog.damage * 0.7 + 25, e), weapon: 'frog', angle: null, facing, power: 1 });
+      if (has('mouse') && Math.abs(dx) < 330 && Math.abs(dx) > 50 && Math.abs(dy) < 80)
+        add({ score: killBonus(40, e), weapon: 'mouse', angle: null, facing, power: 1 });
+      if (has('leakbarrel') && Math.abs(dx) < 320 && Math.abs(dx) > 40 && dy > 15)
+        add({ score: killBonus(30, e), weapon: 'leakbarrel', angle: null, facing, power: 1 });
     }
 
-    // Boomerang: a throw straight at a nearby enemy in sight
-    if (has('boomerang')) {
-      for (const e of enemies) {
-        const dx = e.x - c.x, dy = e.y - c.y, d = Math.hypot(dx, dy);
-        if (d > 220 || d < 25) continue;
-        const angle = Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI;
-        if (Math.abs(angle) > 70) continue;
-        const a = angle * Math.PI / 180;
-        const facing = dx >= 0 ? 1 : -1;
-        const hit = traceRay(this.env(), c.x, c.y, Math.cos(a) * facing, -Math.sin(a), d + 10, c.id);
-        if (hit.hit !== e) continue;
-        const s = like('boomerang', killBonus(WEAPON.boomerang.damage + 10, e) + 10);
-        if (s > best.score) best = { score: s, weapon: 'boomerang', angle: clamp(angle + 4, -85, 85), facing, power: clamp(0.35 + d / 400, 0.4, 0.95) };
-      }
-    }
-
-    // Robo dozer: drive it at an enemy on roughly the same level
-    if (has('dozer')) {
-      for (const e of enemies) {
-        const dx = e.x - c.x, dy = e.y - c.y;
-        if (Math.abs(dx) > 450 || Math.abs(dx) < 60 || Math.abs(dy) > 120) continue;
-        const s = like('dozer', killBonus(WEAPON.dozer.damage * 0.8 + 20, e) + 10);
-        if (s > best.score) best = { score: s, weapon: 'dozer', angle: null, facing: dx >= 0 ? 1 : -1, power: 1 };
-      }
-    }
-
-    // Up close: flamethrower or baseball bat
+    // --- boomerang, flamethrower and bat up close
     for (const e of enemies) {
       const dx = e.x - c.x, dy = e.y - c.y, d = Math.hypot(dx, dy);
       const facing = dx >= 0 ? 1 : -1;
       const angle = Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI;
       if (Math.abs(angle) > 85) continue;
-      const a = angle * Math.PI / 180;
-      if (has('flamer') && d < 150) {
-        const hit = traceRay(this.env(), c.x, c.y, Math.cos(a) * facing, -Math.sin(a), 170, c.id);
-        if (hit.hit === e) {
-          const s = like('flamer', killBonus(WEAPON.flamer.damage * 7, e) + 5);
-          if (s > best.score) best = { score: s, weapon: 'flamer', angle, facing, power: 1 };
-        }
-      }
-      if (has('bat') && d < CHAR_R * 2 + WEAPON.bat.radius) {
-        // swing a little upwards so the enemy flies far (into the water, ideally)
-        const s = like('bat', killBonus(WEAPON.bat.damage + 15, e) + 25);
-        if (s > best.score) best = { score: s, weapon: 'bat', angle: clamp(angle + 25, -40, 60), facing, power: 1 };
-      }
+      if (has('boomerang') && d < 220 && d > 25 && Math.abs(angle) < 70 && this.lineOfSight(e))
+        add({ score: killBonus(WEAPON.boomerang.damage + 10, e) + 10, weapon: 'boomerang', angle: clamp(angle + 4, -85, 85), facing, power: clamp(0.35 + d / 400, 0.4, 0.95) });
+      if (has('flamer') && d < 150 && this.lineOfSight(e, 20))
+        add({ score: killBonus(WEAPON.flamer.damage * 7, e) + 5, weapon: 'flamer', angle, facing, power: 1 });
+      if (has('bat') && d < RAD(c) + RAD(e) + WEAPON.bat.radius) // swing a little upwards so they fly far
+        add({ score: killBonus(WEAPON.bat.damage + 15, e) + 25, weapon: 'bat', angle: clamp(angle + 25, -40, 60), facing, power: 1 });
     }
 
-    // Things that fall from the sky need open sky above the target
-    for (const id of ['airstrike', 'anvil', 'napalm']) {
-      if (!has(id)) continue;
+    // --- strikes from the sky: need open sky above the target
+    const skyIds = ['airstrike', 'anvil', 'napalm', 'zeppelin', 'armageddon'].filter(has);
+    for (const id of skyIds) {
       const w = WEAPON[id];
       for (const e of enemies) {
-        let open = true;
-        for (let y = 0; y < e.y - CHAR_R - 2; y += 3) {
-          if (g.terrain.isSolid(e.x, y)) { open = false; break; }
+        if (!this.clearSky(e.x, e.y)) continue;
+        let s;
+        if (id === 'airstrike') s = this.scoreBlast(e.x, e.y, 70, w.damage * 1.6, enemies, friends) - 30;
+        else if (id === 'napalm') s = this.scoreBlast(e.x, e.y, 80, 45, enemies, friends) - 20;
+        else if (id === 'anvil') s = this.scoreBlast(e.x, e.y, w.radius + 10, w.damage, enemies, friends) - 10;
+        else if (id === 'zeppelin') s = this.scoreBlast(e.x, e.y, 140, w.damage * 1.3, enemies, friends) - 20;
+        else { // armageddon: everyone near it suffers – stay well out of it
+          if (friends.some(f => dist(f.x, f.y, e.x, e.y) < w.area + 260)) { if (dist(c.x, c.y, e.x, e.y) < w.area + 260) tooClose = true; continue; }
+          s = this.scoreBlast(e.x, e.y, w.area + 60, 150, enemies, friends) - 60;
         }
-        if (!open) continue;
-        const expected = id === 'airstrike' ? w.damage * 1.5 : id === 'napalm' ? w.damage * 12 : w.damage * 0.9;
-        const s = like(id, killBonus(expected, e) - (id === 'airstrike' ? 50 : 20));
-        if (s > best.score) best = { score: s, weapon: id, angle: null, target: { x: e.x, y: e.y } };
+        add({ score: s, weapon: id, angle: null, target: { x: e.x, y: e.y } });
       }
     }
 
-    // the plasma frag grenade flies exactly like a grenade: sometimes throw that instead
-    if (best.weapon === 'grenade' && has('plasmagrenade') && Math.random() < 0.5) best.weapon = 'plasmagrenade';
-    else if (best.weapon === 'grenade' && has('magnet') && Math.random() < 0.35) best.weapon = 'magnet'; // lands in the same spot and drags them in
+    // ---- choose: the better the CPU, the more sensible its choice
+    let list = Object.values(bestPer).filter(p => p.score > -150).sort((a, b) => b.score - a.score);
+    this.considered = list.map(p => `${p.weapon}:${Math.round(p.score)}`); // (handy when testing)
+    let best = list[0] || { score: -Infinity };
+    if (list.length > 1 && !g.lockedWeapon) {
+      const r = Math.random();
+      if (r > sk.smart) {
+        // a worse pick: one of the next few, or (easy) just anything we have aimed roughly at someone
+        const near = list.slice(1, 4);
+        best = near[randInt(0, near.length - 1)];
+        if (sk.wild && Math.random() < sk.wild) {
+          const wild = this.wildPlan(enemies);
+          if (wild) best = wild;
+        }
+      }
+    }
 
     let nearest = enemies[0];
     for (const e of enemies) if (dist(e.x, e.y, c.x, c.y) < dist(nearest.x, nearest.y, c.x, c.y)) nearest = e;
 
     if (g.lockedWeapon) {
-      // second shotgun shot with nothing in sight: fire towards the nearest enemy anyway
+      // second shotgun / MP5 shot with nothing in sight: fire towards the nearest enemy anyway
       if (best.weapon !== g.lockedWeapon && nearest) {
         const dx = nearest.x - c.x, dy = nearest.y - c.y;
         best = { score: 0, weapon: g.lockedWeapon, facing: dx >= 0 ? 1 : -1, angle: clamp(Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI, -85, 85), power: 1 };
       }
-    } else if ((best.score < 50 || !best.weapon) && !this.walked && nearest) {
-      // Nothing worth shooting at: walk to a nearby crate, or towards the nearest enemy
-      const crate = g.crates.filter(k => !k.airborne && (k.type === 'wood' || k.type === 'toolbox' || k.type === 'steel' || k.type === 'alien' || k.type === 'supply') && Math.abs(k.x - c.x) < 450 && Math.abs(k.y - c.y) < 120)
-        .sort((a, b) => Math.abs(a.x - c.x) - Math.abs(b.x - c.x))[0];
-      best.walkDir = (crate ? crate.x : nearest.x) >= c.x ? 1 : -1;
-    } else if (best.score < 0 && this.walked && nearest && has('teleport') &&
-             Math.abs(nearest.x - c.x) > 700) {
-      // Still nothing after walking and the enemy is far away: teleport closer (big maps)
-      const spot = this.findTeleportSpot(nearest);
-      if (spot) best = { score: 0, weapon: 'teleport', angle: null, target: spot };
+    } else if (!best.wild) {
+      // hurt with an enemy right next to us: get away
+      if (c.hp < c.maxHp * 0.35 && nearest && dist(nearest.x, nearest.y, c.x, c.y) < 220 && best.score < 300 && has('teleport') && Math.random() < sk.smart) {
+        const spot = this.findTeleportSpot(c, true);
+        if (spot) return { score: 0, weapon: 'teleport', angle: null, target: spot };
+      }
+      // (a CPU whose only good weapons work up close keeps walking towards them while there's time)
+      if ((best.score < 50 || !best.weapon) && nearest && (this.walks < 1 || (this.walks < 3 && g.turnTimer > 12 && Math.random() < sk.smart + 0.2))) {
+        // nothing worth shooting at: walk to a nearby crate, or towards the nearest enemy
+        const crate = g.crates.filter(k => !k.airborne && !g.isBarrel(k) && Math.abs(k.x - c.x) < 450 && Math.abs(k.y - c.y) < 120)
+          .sort((a, b) => Math.abs(a.x - c.x) - Math.abs(b.x - c.x))[0];
+        const towards = (crate ? crate.x : nearest.x) >= c.x ? 1 : -1;
+        best = { ...best, walkDir: tooClose && !crate ? -towards : towards };
+      } else if (best.score < 0 && this.walked && nearest && Math.abs(nearest.x - c.x) > 600) {
+        // still nothing after walking and the enemy is far away: teleport closer, or fling yourself there
+        const spot = has('teleport') && this.findTeleportSpot(nearest, false);
+        if (spot) best = { score: 0, weapon: 'teleport', angle: null, target: spot };
+        else if (has('sling')) best = { score: 0, weapon: 'sling', angle: rand(40, 55), facing: nearest.x >= c.x ? 1 : -1, power: rand(0.6, 0.85) };
+      }
+      // nothing worth shooting at: call in a supply crate right next to us
+      if (best.score < 30 && this.walked && has('supply') && !best.weapon?.startsWith('tele') && best.weapon !== 'sling') {
+        const x = clamp(c.x + rand(-40, 40), 40, WORLD_W - 40);
+        best = { score: 0, weapon: 'supply', angle: null, target: { x, y: c.y } };
+      }
+      // hurt and nothing worth shooting at: rest and heal instead
+      if (best.score < 30 && this.walked && c.hp < c.maxHp * 0.4 && has('skip')) best = { score: 0, weapon: 'skip', angle: null };
     }
-    // nothing worth shooting at (Survival games often start like this): call in a supply crate right next to us
-    if (!g.lockedWeapon && best.score < 30 && this.walked && has('supply')) {
-      const x = clamp(c.x + rand(-40, 40), 40, WORLD_W - 40);
-      best = { score: 0, weapon: 'supply', angle: null, target: { x, y: c.y } };
-    }
-    // hurt and nothing worth shooting at: rest and heal instead
-    if (!g.lockedWeapon && best.score < 30 && this.walked && c.hp < c.maxHp * 0.4 && has('skip')) {
-      best = { score: 0, weapon: 'skip', angle: null };
-    }
-    if (!best.weapon) {
-      best = { ...best, weapon: c.monster ? 'slimebazooka' : 'bazooka', angle: 45, facing: c.facing, power: 0.6 };
+    if (!best.weapon || !g.hasAmmo(c, best.weapon)) {
+      const fb = g.fallbackWeapon(c);
+      best = { ...best, weapon: fb, angle: 45, facing: c.facing, power: 0.6, target: nearest ? { x: nearest.x, y: nearest.y } : { x: c.x + 200, y: c.y } };
     }
 
-    // Human-like aiming error (the sniper scope helps a lot)
+    // human-like aiming error (the sniper scope helps a lot)
     if (best.angle != null) {
       const k = WEAPON[best.weapon].scope ? 0.3 : 1;
-      best.angle = clamp(best.angle + rand(-noise.angle, noise.angle) * k, -85, 85);
-      best.power = clamp(best.power + rand(-noise.power, noise.power), 0.1, 1);
+      best.angle = clamp(best.angle + rand(-sk.angle, sk.angle) * k, -85, 85);
+      best.power = clamp((best.power || 1) + rand(-sk.power, sk.power), 0.1, 1);
+    }
+    if (best.target && WEAPON[best.weapon].kind === 'target' && !AI_TOOL_PLANS.has(best.weapon)) {
+      best.target = { x: clamp(best.target.x + rand(-sk.target, sk.target), 10, WORLD_W - 10), y: best.target.y };
     }
     return best;
+  }
+
+  // An easy CPU sometimes just grabs something and lets fly roughly at the nearest enemy
+  wildPlan(enemies) {
+    const g = this.g, c = this.c;
+    const pool = WEAPONS.filter(w => w.group !== 'tool' && w.kind !== 'skip' && this.has(w.id) && !['dynamite', 'mine', 'claymore', 'smoke'].includes(w.id));
+    if (!pool.length || !enemies.length) return null;
+    const w = pool[randInt(0, pool.length - 1)];
+    const e = enemies[randInt(0, enemies.length - 1)];
+    const dx = e.x - c.x, dy = e.y - c.y;
+    const angle = clamp(Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI + rand(5, 35), -80, 80);
+    return { score: 0, wild: true, weapon: w.id, angle, facing: dx >= 0 ? 1 : -1, power: rand(0.4, 0.95), target: { x: e.x + rand(-120, 120), y: e.y } };
   }
 }
